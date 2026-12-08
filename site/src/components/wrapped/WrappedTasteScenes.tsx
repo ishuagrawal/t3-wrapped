@@ -168,7 +168,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
             {frame.tiles.map((tile, index) => {
               const area = (tile.w * tile.h) / (frame.w * frame.h);
               const roomy = tile.w / frame.w > 0.2 && tile.h / frame.h > 0.16;
-              // --wt is where the title's line ends (padding + 0.92em line), so the dots stay below it.
+              // --wt is where the title's line ends (padding + 0.92em line), so the icon stays below it.
               const title =
                 area > 0.3
                   ? "text-3xl sm:text-5xl"
@@ -206,12 +206,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                     }}
                   >
                     {tile.rank > 0 ? (
-                      <ProjectIconShade
-                        project={byKey.get(tile.key)}
-                        title={tile.title}
-                        width={tile.w}
-                        height={tile.h}
-                      />
+                      <ProjectIconShade project={byKey.get(tile.key)} title={tile.title} />
                     ) : null}
                     <p data-wrapped-display="" className={cn("relative min-w-0 truncate", title)}>
                       {tile.rank === 0 ? (

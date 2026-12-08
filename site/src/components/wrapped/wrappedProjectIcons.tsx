@@ -5,10 +5,10 @@ import { createElement, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import { observeResize } from "../../lib/observeResize";
 import { deriveProjectIdentity } from "../../projectIdentity";
 import { projectFaviconUrlAtom } from "../../state/assets";
-import { dither, ramp, smooth, type Field } from "./wrappedDither";
-import { Dither } from "./WrappedParts";
+import { BAYER4 } from "./wrappedDither";
 
 interface IconSource {
   readonly kind: "image" | "lucide" | "text";
@@ -16,9 +16,9 @@ interface IconSource {
   readonly value: string;
 }
 
-const MASK = 64;
+const MASK = 128;
 /** A clear margin around the icon, so the rim of a tile-shaped favicon reads as an edge. */
-const PAD = 8;
+const PAD = 16;
 const ART = MASK - PAD * 2;
 /** "No project" threads, drawn with the icon the new-thread picker gives them. */
 const SCRATCH_ICON = "message-square-dashed";
@@ -43,7 +43,7 @@ async function lucideMarkup(name: string) {
   if (!icon) return null;
   const host = document.createElement("div");
   const root = createRoot(host);
-  flushSync(() => root.render(createElement(icon, { size: ART, color: "#000", strokeWidth: 2.5 })));
+  flushSync(() => root.render(createElement(icon, { size: ART, color: "#000", strokeWidth: 3 })));
   const markup = host.innerHTML;
   root.unmount();
   return markup;
@@ -97,7 +97,7 @@ function readMask(context: CanvasRenderingContext2D) {
   const back = backing(data);
   const alphas = Float32Array.from({ length: MASK * MASK }, (_, cell) => data[cell * 4 + 3]! / 255);
   // A tile's bevelled rim contrasts with its middle too; only marks well inside it count as art.
-  const rim = back === null ? null : blur(alphas, 3);
+  const rim = back === null ? null : blur(alphas, 6);
   const cover = new Float32Array(MASK * MASK);
   let total = 0;
   for (let cell = 0; cell < cover.length; cell += 1) {
@@ -175,22 +175,97 @@ const sample = (mask: Float32Array, u: number, v: number) => {
   return top + (bottom - top) * ty;
 };
 
-/** Extra dot density inside the icon, on top of the tile's top-to-bottom shading. */
-const ICON_INK = 0.53;
+/** CSS pixels per dithered pixel. */
+const PIXEL = 3;
+/** Share of the tile's own dots, spaced the same everywhere. */
+const DOTS = 2 / 16;
+const DOT_INK = "rgb(0 0 0 / 0.1)";
 
 /**
- * The tile's dot shading, with the project's icon as a denser patch of the same dots, large and
- * cropped by the lower right corner. It stays as quiet as the shading so the title and count lead.
+ * How an icon's solid and half-tone parts are printed: each is a dither of two inks, kept low so
+ * the tile's title and count lead. A flat mark reads from its outline alone. A picture needs finer
+ * dots and more range to stay a likeness.
  */
-function IconShade({
-  source,
-  width,
-  height,
-}: {
-  source: IconSource;
-  width: number;
-  height: number;
-}) {
+const FLAT = {
+  pixel: PIXEL,
+  dark: "rgb(0 0 0 / 0.33)",
+  light: "rgb(0 0 0 / 0.19)",
+  half: "rgb(0 0 0 / 0.19)",
+  faint: "rgb(0 0 0 / 0.19)",
+};
+const PICTURE = {
+  pixel: 2,
+  dark: "rgb(0 0 0 / 0.46)",
+  light: "rgb(0 0 0 / 0.34)",
+  half: "rgb(0 0 0 / 0.19)",
+  faint: "rgb(0 0 0 / 0.11)",
+};
+
+/** Whether the art is largely half tone (a portrait, a photo) rather than a flat mark. */
+function isPicture(mask: Float32Array) {
+  let covered = 0;
+  let half = 0;
+  for (const cover of mask) {
+    if (cover <= 0.35) continue;
+    covered += 1;
+    if (cover <= 0.7) half += 1;
+  }
+  return half > covered * 0.3;
+}
+
+/**
+ * Evenly spaced dots over the tile, with the project's icon filled in a dither that thickens toward
+ * its lower right. Every pixel of the icon is inked, so thin lines stay whole.
+ */
+function paintShade(canvas: HTMLCanvasElement, mask: Float32Array | null) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const context = canvas.getContext("2d");
+  if (!context || width === 0 || height === 0) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  // The icon sits whole in the lower right, under the title line the tile measures in `--wt`.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const title = (parseFloat(getComputedStyle(canvas).getPropertyValue("--wt")) || 0) * rem;
+  const box = Math.max(1, Math.min(Math.min(width, height) * 1.04, (height - title) * 1.18));
+  const left = width - box * 0.9;
+  const top = height - box * 0.89;
+  const picture = mask !== null && isPicture(mask);
+  const inks = picture ? PICTURE : FLAT;
+
+  /** Runs `paint` over a grid of dots of `pixel` CSS pixels, a whole number of device pixels each. */
+  const grid = (
+    pixel: number,
+    paint: (u: number, v: number, cover: number, threshold: number) => string | null,
+  ) => {
+    const step = Math.max(1, Math.round(pixel * ratio));
+    for (let row = 0; row * step < canvas.height; row += 1) {
+      for (let column = 0; column * step < canvas.width; column += 1) {
+        const u = (((column + 0.5) * step) / ratio - left) / box;
+        const v = (((row + 0.5) * step) / ratio - top) / box;
+        const cover = mask && u >= 0 && v >= 0 && u <= 1 && v <= 1 ? sample(mask, u, v) : 0;
+        const ink = paint(u, v, cover, BAYER4[(row % 4) * 4 + (column % 4)]!);
+        if (ink === null) continue;
+        context.fillStyle = ink;
+        context.fillRect(column * step, row * step, step, step);
+      }
+    }
+  };
+
+  grid(PIXEL, (_u, _v, cover, threshold) => (cover <= 0.35 && DOTS > threshold ? DOT_INK : null));
+  grid(inks.pixel, (u, v, cover, threshold) => {
+    if (cover <= 0.35) return null;
+    // Edges and half tones take the lighter pair.
+    if (cover <= 0.7) return threshold < 0.5 ? inks.half : inks.faint;
+    // A picture's detail is in its solid parts, so those never thin out to the light ink.
+    const depth = Math.max(picture ? 0.62 : 0.1, Math.min(0.92, u + v - 0.45));
+    return depth > threshold ? inks.dark : inks.light;
+  });
+}
+
+/** The tile's dots, with the project's icon once it has loaded. */
+function IconShade({ source }: { source: IconSource }) {
   const { kind, value } = source;
   const key = sourceKey(source);
   const [loaded, setLoaded] = useState<{ key: string; mask: Float32Array | null } | null>(null);
@@ -205,40 +280,14 @@ function IconShade({
     };
   }, [kind, value]);
   const mask = loaded?.key === key ? loaded.mask : null;
-  const w = Math.max(8, Math.round(width));
-  const h = Math.max(8, Math.round(height));
-  const shade = ramp(h, true, -0.1, 0.5);
-  if (!mask) {
-    return (
-      <ShadeCanvas
-        src={dither(`tile-shade:${w}x${h}`, w, h, [{ color: "#000000", field: shade }])}
-      />
-    );
-  }
-  const box = Math.min(w, h) * 1.05;
-  const x0 = w - box * 0.8;
-  const y0 = h - box * 0.8;
-  const field: Field = (x, y) => {
-    const u = (x + 0.5 - x0) / box;
-    const v = (y + 0.5 - y0) / box;
-    const icon = u >= 0 && v >= 0 && u <= 1 && v <= 1 ? smooth(0.3, 0.7, sample(mask, u, v)) : 0;
-    return (shade(x, y) ?? 0) + icon * ICON_INK;
-  };
+  // Dots keep their size when the tile changes its own, so it is painted again.
+  const paint = (canvas: HTMLCanvasElement | null) =>
+    canvas ? observeResize(canvas, () => paintShade(canvas, mask)) : undefined;
   return (
-    <ShadeCanvas src={dither(`tile-icon:${key}:${w}x${h}`, w, h, [{ color: "#000000", field }])} />
-  );
-}
-
-/** Clear under the title, whose end the tile sets in `--wt`, then fade in. */
-const BELOW_TITLE =
-  "linear-gradient(to bottom, transparent calc(var(--wt, 0px) + 0.3rem), black calc(var(--wt, 0px) + 1.1rem))";
-
-function ShadeCanvas({ src }: { src: ReturnType<typeof dither> }) {
-  return (
-    <Dither
-      src={src}
-      className="absolute inset-0 opacity-25 mix-blend-multiply"
-      style={{ maskImage: BELOW_TITLE, WebkitMaskImage: BELOW_TITLE }}
+    <canvas
+      ref={paint}
+      aria-hidden="true"
+      className="absolute inset-0 size-full mix-blend-multiply"
     />
   );
 }
@@ -248,15 +297,7 @@ type IconProject = Pick<
   "environmentId" | "workspaceRoot" | "title" | "faviconPath" | "projectIcon" | "isScratch"
 >;
 
-function FaviconShade({
-  project,
-  width,
-  height,
-}: {
-  project: IconProject;
-  width: number;
-  height: number;
-}) {
+function FaviconShade({ project }: { project: IconProject }) {
   const src = useAtomValue(
     projectFaviconUrlAtom({
       environmentId: project.environmentId,
@@ -268,24 +309,20 @@ function FaviconShade({
     src && !isProjectFaviconFallbackUrl(src)
       ? { kind: "image", value: src }
       : { kind: "text", value: deriveProjectIdentity(project.title).monogram };
-  return <IconShade source={source} width={width} height={height} />;
+  return <IconShade source={source} />;
 }
 
 /** A treemap tile's dithered shading, drawn from the project's icon as the sidebar shows it. */
 export function ProjectIconShade({
   project,
   title,
-  width,
-  height,
 }: {
   project: IconProject | undefined;
   title: string;
-  width: number;
-  height: number;
 }) {
   const icon = project?.projectIcon;
   if (project && !icon && !project.isScratch) {
-    return <FaviconShade project={project} width={width} height={height} />;
+    return <FaviconShade project={project} />;
   }
   const source: IconSource = project?.isScratch
     ? { kind: "lucide", value: SCRATCH_ICON }
@@ -296,5 +333,5 @@ export function ProjectIconShade({
         : icon?.kind === "monogram"
           ? { kind: "text", value: icon.text }
           : { kind: "text", value: deriveProjectIdentity(title).monogram };
-  return <IconShade source={source} width={width} height={height} />;
+  return <IconShade source={source} />;
 }
