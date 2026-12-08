@@ -1,0 +1,37 @@
+# T3 Wrapped
+
+A look back at your year in [T3 Code](https://github.com/pingdotgg/t3code), as a standalone
+website. It connects to T3 Code running on your own computer and reads your year from it; nothing
+is uploaded or collected.
+
+Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
+
+## Layout
+
+This repository was extracted from the T3 Code monorepo (branch `feat/wrapped-site`, commit
+`a2ad4a137a`). It keeps the monorepo's layout so the code is unchanged:
+
+- `site/` is the website: the Wrapped page, its setup flow, and the parts of the T3 Code web app it
+  uses to connect to a server.
+- `packages/` holds trimmed copies of the shared T3 Code packages the site imports. Only the files
+  the site actually reaches are included.
+
+Every dependency is pinned to the version the monorepo used, and `patches/` carries the monorepo's
+patch to `effect`.
+
+## Commands
+
+Requires Node 26 and pnpm 12.
+
+```sh
+pnpm install
+pnpm dev        # local dev server
+pnpm build      # production build into site/dist
+pnpm preview    # serve the production build
+pnpm typecheck
+```
+
+## License
+
+T3 Code's source is MIT licensed; see [LICENSE](LICENSE). That license covers the source code only,
+not T3 Code's name or branding.

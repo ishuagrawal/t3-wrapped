@@ -1,0 +1,489 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  AuthDiagnosticsReadScope,
+  AuthOrchestrationReadScope,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { T, useGT } from "gt-react";
+import { ArrowRightIcon, LoaderCircleIcon, LockIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { type CSSProperties, type FormEvent, useRef, useState } from "react";
+
+import "./wrappedSite/setup.css";
+
+import { parsePairingUrlFields } from "./components/settings/ConnectionsSettings.logic";
+import { WrappedButton, WrappedField, WrappedNudge } from "./components/wrapped/WrappedControls";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./components/ui/tooltip";
+import { connectPairing } from "./connection/onboarding";
+import { isLoopbackHostname } from "./environments/primary/target";
+import { m } from "./i18n/messages";
+import { cn } from "./lib/utils";
+import { useAtomCommand } from "./state/use-atom-command";
+import setupPoster from "./wrappedSite/setup-poster.jpg";
+import setupMp4 from "./wrappedSite/setup.mp4";
+import setupWebm from "./wrappedSite/setup.webm";
+
+/** The desktop app's first port choice; a bare code is tried there. */
+const DESKTOP_DEFAULT_ORIGIN = "http://127.0.0.1:3773";
+
+/** Wrapped only reads threads and usage, so that is all the page asks for, whatever the link allows. */
+const WRAPPED_SCOPES = [AuthOrchestrationReadScope, AuthDiagnosticsReadScope];
+
+/** Where each step's cut begins in the preview recording, in seconds. */
+const STEP_STARTS = [0, 5.3, 6.97, 10.45] as const;
+/** The middle steps move quickly in the recording, so they play a little slower to be followed. */
+const STEP_RATES = [1, 0.65, 0.85, 1] as const;
+/** Until here the clip points at the Settings gear in its bottom-left corner. */
+const GEAR_UNTIL = 2.6;
+
+// Settings copies the LAN address when Network access is on, but an HTTPS page may only call
+// plain HTTP on loopback. This page runs on the machine it reads, so the same port answers there.
+function onThisMachine(host: string): string {
+  const url = new URL(host);
+  if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) url.hostname = "127.0.0.1";
+  return url.origin;
+}
+
+/** A pasted link, or a bare code when Network access is off and Settings offers only Copy code. */
+function readPairingInput(value: string) {
+  const trimmed = value.trim();
+  if (/^[A-Za-z0-9]{8,32}$/u.test(trimmed)) {
+    return { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed };
+  }
+  const fields = parsePairingUrlFields(trimmed);
+  return fields === null ? null : { ...fields, host: onThisMachine(fields.host) };
+}
+
+/**
+ * The one reassurance under the call to action: where the data goes, said plainly enough to check.
+ * Spans only, since on the connected cover it sits inside the scene's footnote paragraph.
+ */
+export function WrappedSiteNote() {
+  return (
+    <span className="flex gap-2 font-mono text-2xs leading-relaxed text-(--w-muted)">
+      <LockIcon aria-hidden="true" className="mt-[0.25em] size-3 shrink-0" />
+      <span className="text-pretty">
+        <T>Read straight from T3 Code on this computer. Nothing is uploaded or collected.</T>
+      </span>
+    </span>
+  );
+}
+
+/** The page's own small print: an unofficial site, said where page-level notices go. */
+export function WrappedSiteDisclaimer() {
+  return <T>Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.</T>;
+}
+
+// The clip sits in a dark hull like a viewing window, with light catching only its top-left rim.
+// The cover's own nebula frames it (see the standalone shot in wrappedScenery), so nothing here
+// glows or decorates; a soft veil stays under the field so its small print reads.
+const HULL: CSSProperties = {
+  background:
+    "linear-gradient(160deg, color-mix(in oklab, var(--w-bg) 70%, black), color-mix(in oklab, var(--w-bg) 22%, black) 60%)",
+  boxShadow:
+    "0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 10px color-mix(in oklab, var(--w-bg) 30%, transparent), 0 30px 60px -20px rgb(0 0 0 / 0.8)",
+};
+const RIM: CSSProperties = {
+  padding: 1,
+  background:
+    "linear-gradient(150deg, color-mix(in oklab, var(--w-bg-2) 55%, white), color-mix(in oklab, var(--w-bg-2) 25%, transparent) 30%, transparent 60%)",
+  WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+  WebkitMaskComposite: "xor",
+  maskComposite: "exclude",
+};
+const VEIL: CSSProperties = {
+  background: "color-mix(in oklab, var(--w-bg) 72%, transparent)",
+  filter: "blur(22px)",
+};
+
+const swapState = (index: number, step: number) =>
+  index < step ? "past" : index === step ? "current" : "upcoming";
+
+interface Progress {
+  readonly step: number;
+  /** How far the clip is through the current step, 0 to 1. */
+  readonly fill: number;
+  /** Bumps when the clip loops, so finished bars reset without animating backwards. */
+  readonly loop: number;
+}
+
+/**
+ * The site's cover action. It opens on one quiet step, Get started, and shows the walkthrough and
+ * the field only when asked, in place. Both states stay mounted so either way crossfades and can
+ * turn back mid-way; the cover glides its layout and its sky to match (see WrappedPage).
+ */
+export function WrappedSetupPanel({
+  open,
+  onOpenChange,
+  reconnect = false,
+  onPaired,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** This browser's saved link stopped working, so setup is about making a new one. */
+  readonly reconnect?: boolean;
+  readonly onPaired?: (environmentId: EnvironmentId) => void;
+}) {
+  const gt = useGT();
+  const pair = useAtomCommand(connectPairing, { reportFailure: false });
+  const video = useRef<HTMLVideoElement>(null);
+  const lastTime = useRef(0);
+  const reduceMotion =
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [progress, setProgress] = useState<Progress>({ step: 0, fill: 0, loop: 0 });
+  const [playing, setPlaying] = useState(false);
+  const [link, setLink] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Each step is named for the control to click; the caption spells out the whole instruction,
+  // with the names of the controls lit so they match what the clip shows.
+  const chapters = [
+    {
+      label: gt`Sharing & access`,
+      hint: gt`Open Settings, then Sharing & access`,
+      caption: (
+        <T>
+          Open <strong>Settings</strong>, then <strong>Sharing & access</strong>
+        </T>
+      ),
+    },
+    {
+      label: gt`Create link`,
+      hint: gt`Next to Authorized clients, click Create link`,
+      caption: (
+        <T>
+          Next to <strong>Authorized clients</strong>, click <strong>Create link</strong>
+        </T>
+      ),
+    },
+    {
+      label: gt`Read only`,
+      hint: gt`Choose Read only, then Create link`,
+      caption: (
+        <T>
+          Choose <strong>Read only</strong>, then <strong>Create link</strong>
+        </T>
+      ),
+    },
+    {
+      label: gt`Copy link`,
+      hint: gt`Click Copy link and paste it below`,
+      caption: (
+        <T>
+          Click <strong>Copy link</strong> and paste it below
+        </T>
+      ),
+    },
+  ];
+
+  const track = (element: HTMLVideoElement) => {
+    const now = element.currentTime;
+    const step = Math.max(
+      0,
+      STEP_STARTS.findLastIndex((start) => now >= start),
+    );
+    const start = STEP_STARTS[step] ?? 0;
+    const end = STEP_STARTS[step + 1] ?? (element.duration || now + 1);
+    const rate = STEP_RATES[step] ?? 1;
+    if (element.playbackRate !== rate) element.playbackRate = rate;
+    const looped = now + 1 < lastTime.current;
+    lastTime.current = now;
+    setProgress((previous) => ({
+      step,
+      fill: Math.min(1, Math.max(0, (now - start) / (end - start))),
+      loop: looped ? previous.loop + 1 : previous.loop,
+    }));
+  };
+
+  const jumpTo = (index: number) => {
+    const element = video.current;
+    if (!element) return;
+    element.currentTime = STEP_STARTS[index] ?? 0;
+    element.playbackRate = STEP_RATES[index] ?? 1;
+    lastTime.current = element.currentTime;
+    setProgress((previous) => ({ step: index, fill: 0, loop: previous.loop + 1 }));
+    void element.play().catch(() => {});
+  };
+
+  const togglePlayback = () => {
+    const element = video.current;
+    if (!element) return;
+    if (element.paused) void element.play().catch(() => {});
+    else element.pause();
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const input = readPairingInput(link);
+    if (input === null) {
+      setError(gt`That doesn't look like a pairing code or link.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await pair({ ...input, scopes: WRAPPED_SCOPES });
+    setBusy(false);
+    if (result._tag === "Success") onPaired?.(result.value);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const cause = squashAtomCommandFailure(result);
+      setError(
+        cause instanceof Error
+          ? (thrownErrorMessage(cause, m) ?? cause.message)
+          : gt`Couldn't connect to T3 Code on this computer.`,
+      );
+    }
+  };
+
+  // The clip loads only once someone opens the steps, then stays for the next time.
+  const [loaded, setLoaded] = useState(open);
+  if (open && !loaded) setLoaded(true);
+  const field = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+
+  // Focus waits a frame: until the state flips, the side being shown is still inert.
+  const openSteps = () => {
+    onOpenChange(true);
+    const element = video.current;
+    if (element && !reduceMotion) {
+      element.currentTime = 0;
+      lastTime.current = 0;
+      setProgress((previous) => ({ step: 0, fill: 0, loop: previous.loop + 1 }));
+      void element.play().catch(() => {});
+    }
+    requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+  };
+  const closeSteps = () => {
+    video.current?.pause();
+    onOpenChange(false);
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  };
+
+  return (
+    <div
+      data-setup=""
+      data-open={open || undefined}
+      className="relative isolate w-[34rem] max-w-[calc(100vw-3rem)]"
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        event.preventDefault();
+        closeSteps();
+      }}
+    >
+      <div aria-hidden="true" data-setup-veil="" style={VEIL} />
+      <div className="relative">
+        <div data-setup-state={open ? "hidden" : "shown"} inert={open || undefined}>
+          <p
+            data-setup-item=""
+            className="max-w-[34ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg"
+          >
+            {reconnect ? (
+              <T>T3 Code no longer accepts this browser's link. Make a new one to see your year.</T>
+            ) : (
+              <T>Connect T3 Code on this computer to see it. It takes about a minute.</T>
+            )}
+          </p>
+          <WrappedButton ref={opener} data-setup-item="" className="mt-7" onClick={openSteps}>
+            {reconnect ? <T>Reconnect</T> : <T>Get started</T>}
+            <WrappedNudge>
+              <ArrowRightIcon className="rtl:rotate-180" />
+            </WrappedNudge>
+          </WrappedButton>
+        </div>
+
+        <div data-setup-state={open ? "shown" : "hidden"} inert={open ? undefined : true}>
+          <div
+            data-setup-item="lead"
+            data-wrapped-setup-hull=""
+            className="relative rounded-3xl p-1.5"
+            style={HULL}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-3xl"
+              style={RIM}
+            />
+            <div
+              className="relative overflow-hidden rounded-2xl bg-black"
+              style={{ boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.05)" }}
+            >
+              {loaded ? (
+                <video
+                  ref={video}
+                  aria-label={gt`Screen recording: creating a pairing link in T3 Code`}
+                  data-setup-clip=""
+                  data-gear={
+                    progress.step === 0 && progress.fill * STEP_STARTS[1] < GEAR_UNTIL
+                      ? ""
+                      : undefined
+                  }
+                  data-floor={progress.step === 2 ? "" : undefined}
+                  className="block aspect-[1040/442] w-full"
+                  poster={setupPoster}
+                  autoPlay={!reduceMotion}
+                  muted
+                  loop
+                  playsInline
+                  preload="auto"
+                  onTimeUpdate={(event) => track(event.currentTarget)}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                >
+                  <source src={setupWebm} type="video/webm" />
+                  <source src={setupMp4} type="video/mp4" />
+                </video>
+              ) : (
+                <span className="block aspect-[1040/442] w-full" />
+              )}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-2xl"
+                style={{ boxShadow: "inset 0 10px 30px -10px rgb(0 0 0 / 0.9)" }}
+              />
+            </div>
+            {/* Narrow screens give the caption its own line; it wraps rather than cut an instruction. */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2.5 pb-1.5">
+              {/* Every step's number and caption stay mounted in one cell and swap by transition,
+                  so a change of step glides and the row keeps the tallest caption's height. */}
+              <span
+                aria-hidden="true"
+                className="shrink-0 font-mono text-xs font-medium tracking-widest text-(--w-muted) tabular-nums"
+              >
+                <span data-setup-swap="" className="inline-grid text-(--w-accent)">
+                  {chapters.map(({ label }, index) => (
+                    <span key={label} data-swap={swapState(index, progress.step)}>
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                  ))}
+                </span>
+                {" / "}
+                {String(chapters.length).padStart(2, "0")}
+              </span>
+              <span aria-live="polite" className="sr-only">
+                {chapters[progress.step]?.hint}
+              </span>
+              <span
+                aria-hidden="true"
+                data-setup-swap=""
+                className="grid min-w-0 flex-1 text-sm font-medium text-pretty text-(--w-muted) max-sm:order-last max-sm:basis-full [&_strong]:font-medium [&_strong]:text-(--w-fg)"
+              >
+                {chapters.map(({ label, caption }, index) => (
+                  <span key={label} data-swap={swapState(index, progress.step)}>
+                    {caption}
+                  </span>
+                ))}
+              </span>
+              <ol className="flex items-center max-sm:ms-auto">
+                {chapters.map(({ label, hint }, index) => {
+                  const state =
+                    index < progress.step
+                      ? "done"
+                      : index === progress.step
+                        ? "current"
+                        : "upcoming";
+                  return (
+                    // oxlint-disable-next-line react/no-array-index-key -- the steps are a fixed, ordered list
+                    <li key={index}>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <button
+                              type="button"
+                              aria-label={hint}
+                              aria-current={state === "current" ? "step" : undefined}
+                              onClick={() => jumpTo(index)}
+                              className="group flex h-6 items-center px-0.5"
+                            />
+                          }
+                        >
+                          <span
+                            className={cn(
+                              "relative block h-1 overflow-hidden rounded-full transition-[width,background-color] duration-300",
+                              state === "current"
+                                ? "w-5 bg-white/20"
+                                : state === "done"
+                                  ? "w-1.5 bg-white/55"
+                                  : "w-1.5 bg-white/20 group-hover:bg-white/40",
+                            )}
+                          >
+                            {state === "current" ? (
+                              <span
+                                key={progress.loop}
+                                className="absolute inset-0 origin-left rounded-full bg-(--w-accent) transition-transform duration-300 ease-linear"
+                                style={{ transform: `scaleX(${progress.fill})` }}
+                              />
+                            ) : null}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipPopup side="bottom">{label}</TooltipPopup>
+                      </Tooltip>
+                    </li>
+                  );
+                })}
+              </ol>
+              <button
+                type="button"
+                aria-label={playing ? gt`Pause the walkthrough` : gt`Play the walkthrough`}
+                onClick={togglePlayback}
+                className="-me-1 flex size-6 shrink-0 items-center justify-center rounded-full text-(--w-faint) transition-colors hover:bg-white/10 hover:text-(--w-fg)"
+              >
+                {playing ? (
+                  <PauseIcon aria-hidden="true" className="size-3" />
+                ) : (
+                  <PlayIcon aria-hidden="true" className="size-3 translate-x-px" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <form data-setup-item="support" className="mt-6 flex gap-2" onSubmit={submit}>
+            <WrappedField
+              ref={field}
+              className="min-w-0 flex-1"
+              aria-label={gt`Pairing code or link`}
+              placeholder={gt`Paste the code or link`}
+              value={link}
+              onChange={(event) => {
+                setLink(event.target.value);
+                setError(null);
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <WrappedButton look="quiet" onClick={closeSteps}>
+              <T>Cancel</T>
+            </WrappedButton>
+            <WrappedButton type="submit" disabled={busy || link.trim() === ""}>
+              <T>Connect</T>
+              {busy ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : (
+                <WrappedNudge>
+                  <ArrowRightIcon className="rtl:rotate-180" />
+                </WrappedNudge>
+              )}
+            </WrappedButton>
+          </form>
+        </div>
+      </div>
+
+      {/* Like helper text under a field, an error takes the note's place until the field changes. */}
+      {open && error ? (
+        <p
+          role="alert"
+          data-wrapped-glide="fade"
+          className="mt-3 px-0.5 text-xs leading-relaxed text-destructive-foreground"
+        >
+          {error}
+        </p>
+      ) : (
+        <p data-wrapped-glide="fade" className={cn("px-0.5", open ? "mt-3" : "mt-5")}>
+          <WrappedSiteNote />
+        </p>
+      )}
+    </div>
+  );
+}

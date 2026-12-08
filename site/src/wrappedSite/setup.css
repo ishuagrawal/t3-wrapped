@@ -1,0 +1,151 @@
+/*
+ * The site's setup panel: Get started and the steps share one spot and crossfade. The state being
+ * left fades at once and stops taking space; the one arriving rises in, the clip first, the field
+ * a beat behind. Transitions, not keyframes, so a quick change of mind turns back from mid-way.
+ */
+[data-setup] {
+  --setup-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-setup-state="hidden"] {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s linear 160ms;
+}
+
+[data-setup-state="hidden"] [data-setup-item] {
+  opacity: 0;
+  transition:
+    opacity 160ms var(--setup-ease-out),
+    transform 0s linear 160ms;
+}
+
+[data-setup-state="hidden"] [data-setup-item] {
+  transform: translateY(6px);
+}
+
+[data-setup-state="hidden"] [data-setup-item="lead"] {
+  transform: translateY(10px) scale(0.98);
+}
+
+[data-setup-state="shown"] [data-setup-item] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 380ms var(--setup-ease-out) 60ms,
+    transform 380ms var(--setup-ease-out) 60ms;
+}
+
+[data-setup-state="shown"] [data-setup-item="lead"] {
+  transform-origin: top left;
+  transition-duration: 420ms;
+}
+
+[data-setup-state="shown"] [data-setup-item="support"] {
+  transition-delay: 120ms;
+}
+
+/* The field and its small print sit on the nebula once the steps open, so a soft shade comes in under them. */
+[data-setup-veil] {
+  position: absolute;
+  inset-inline: -1.25rem;
+  bottom: -1.25rem;
+  height: 9rem;
+  z-index: -1;
+  border-radius: 1.5rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 420ms var(--setup-ease-out);
+}
+
+[data-setup][data-open] [data-setup-veil] {
+  opacity: 1;
+}
+
+/*
+ * Each step's number and caption share one grid cell. The one leaving drifts the way the steps
+ * run and fades at once; the one arriving rises in from the other side a beat later.
+ */
+[data-setup-swap] > * {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 160ms var(--setup-ease-out),
+    transform 160ms var(--setup-ease-out),
+    visibility 0s linear 160ms;
+}
+
+[data-setup-swap] > [data-swap="past"] {
+  transform: translateY(-5px);
+}
+
+[data-setup-swap] > [data-swap="upcoming"] {
+  transform: translateY(5px);
+}
+
+[data-setup-swap] > [data-swap="current"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 360ms var(--setup-ease-out) 90ms,
+    transform 360ms var(--setup-ease-out) 90ms,
+    visibility 0s linear 0s;
+}
+
+/*
+ * The recording is cropped tight, so UI runs off its edges; they fade rather than cut words. The
+ * Settings gear that step one clicks sits in the bottom-left corner, so that corner opens while
+ * the clip points at it. Step three holds the whole dialog in one framing, which puts its Create
+ * link low in the frame, so the bottom fade draws back for that step.
+ */
+@property --setup-gear {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --setup-floor {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 78%;
+}
+
+[data-setup-clip] {
+  mask-image:
+    radial-gradient(10rem 6.5rem at 0 100%, rgb(0 0 0 / var(--setup-gear)) 40%, transparent),
+    linear-gradient(90deg, transparent, #000 13%, #000 84%, transparent),
+    linear-gradient(#000 var(--setup-floor), transparent);
+  mask-composite: add, intersect;
+  transition:
+    --setup-gear 500ms var(--setup-ease-out),
+    --setup-floor 500ms var(--setup-ease-out);
+}
+
+[data-setup-clip][data-gear] {
+  --setup-gear: 1;
+}
+
+[data-setup-clip][data-floor] {
+  --setup-floor: 96%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-setup-state] [data-setup-item],
+  [data-setup-state="hidden"] [data-setup-item],
+  [data-setup-state="hidden"] [data-setup-item="lead"] {
+    transform: none;
+  }
+
+  [data-setup-state="shown"] [data-setup-item] {
+    transition: opacity 200ms ease 0s;
+  }
+
+  [data-setup-swap] > [data-swap] {
+    transform: none;
+  }
+}

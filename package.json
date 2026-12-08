@@ -1,0 +1,15 @@
+{
+  "name": "t3-wrapped",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @t3-wrapped/site dev",
+    "build": "pnpm --filter @t3-wrapped/site build",
+    "preview": "pnpm --filter @t3-wrapped/site preview",
+    "typecheck": "pnpm --filter @t3-wrapped/site typecheck"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@12.14.0"
+}

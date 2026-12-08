@@ -1,0 +1,29 @@
+packages:
+  - site
+  - packages/*
+
+# The same pins the T3 Code monorepo applies to the packages this site uses.
+overrides:
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
+  effect: 4.1.6
+  micromark: 4.0.2
+  micromark-extension-gfm-table: 2.1.1
+  tailwindcss: 4.3.3
+  "@tailwindcss/node": 4.3.3
+  "@tailwindcss/oxide": 4.3.3
+  "@tailwindcss/vite": 4.3.3
+  lightningcss: 1.33.0
+
+patchedDependencies:
+  "effect@4.1.6": patches/effect@4.1.6.patch
+
+peerDependencyRules:
+  allowAny:
+    - typescript
+    - vite
+  allowedVersions:
+    vite: "*"
+
+allowBuilds:
+  esbuild: true
