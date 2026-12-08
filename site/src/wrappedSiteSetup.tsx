@@ -279,12 +279,15 @@ export function WrappedSetupPanel({
 
   // Each step is named for the control to click; the caption spells out the whole instruction,
   // with the names of the controls lit so they match what the clip shows.
+  // Captions name the controls to click, in order, so each stays on one line; the hint says it in full.
   const openAccess = {
     label: gt`Sharing & access`,
     hint: gt`Open Settings, then Sharing & access`,
     caption: (
       <T>
-        Open <strong>Settings</strong>, then <strong>Sharing & access</strong>
+        Open <strong>Settings</strong>
+        <span data-then="">›</span>
+        <strong>Sharing & access</strong>
       </T>
     ),
   };
@@ -296,7 +299,9 @@ export function WrappedSetupPanel({
           hint: gt`Turn on Network access, then Restart and enable`,
           caption: (
             <T>
-              Turn on <strong>Network access</strong>, then <strong>Restart and enable</strong>
+              <strong>Network access</strong>
+              <span data-then="">›</span>
+              <strong>Restart and enable</strong>
             </T>
           ),
         },
@@ -305,7 +310,9 @@ export function WrappedSetupPanel({
           hint: gt`Turn on Tailscale HTTPS, then Enable`,
           caption: (
             <T>
-              Turn on <strong>Tailscale HTTPS</strong>, then <strong>Enable</strong>
+              <strong>Tailscale HTTPS</strong>
+              <span data-then="">›</span>
+              <strong>Enable</strong>
             </T>
           ),
         },
@@ -314,7 +321,10 @@ export function WrappedSetupPanel({
           hint: gt`Click Create link, choose Read only, then Create link`,
           caption: (
             <T>
-              Click <strong>Create link</strong>, choose <strong>Read only</strong>, then{" "}
+              <strong>Create link</strong>
+              <span data-then="">›</span>
+              <strong>Read only</strong>
+              <span data-then="">›</span>
               <strong>Create link</strong>
             </T>
           ),
@@ -324,8 +334,9 @@ export function WrappedSetupPanel({
           hint: gt`Pick Tailscale HTTPS, click Copy link and paste it below`,
           caption: (
             <T>
-              Pick <strong>Tailscale HTTPS</strong>, click <strong>Copy link</strong> and paste it
-              below
+              <strong>Tailscale HTTPS</strong>
+              <span data-then="">›</span>
+              <strong>Copy link</strong>
             </T>
           ),
         },
@@ -337,7 +348,7 @@ export function WrappedSetupPanel({
           hint: gt`Next to Authorized clients, click Create link`,
           caption: (
             <T>
-              Next to <strong>Authorized clients</strong>, click <strong>Create link</strong>
+              Next to Authorized clients, <strong>Create link</strong>
             </T>
           ),
         },
@@ -346,7 +357,9 @@ export function WrappedSetupPanel({
           hint: gt`Choose Read only, then Create link`,
           caption: (
             <T>
-              Choose <strong>Read only</strong>, then <strong>Create link</strong>
+              <strong>Read only</strong>
+              <span data-then="">›</span>
+              <strong>Create link</strong>
             </T>
           ),
         },
@@ -355,7 +368,7 @@ export function WrappedSetupPanel({
           hint: gt`Click Copy link and paste it below`,
           caption: (
             <T>
-              Click <strong>Copy link</strong> and paste it below
+              <strong>Copy link</strong>, then paste it below
             </T>
           ),
         },
@@ -538,8 +551,8 @@ export function WrappedSetupPanel({
                 style={{ boxShadow: "inset 0 10px 30px -10px rgb(0 0 0 / 0.9)" }}
               />
             </div>
-            {/* Narrow screens give the caption its own line; it wraps rather than cut an instruction. */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2.5 pb-1.5">
+            {/* Narrow screens give the caption its own line. The counter sits on the caption's baseline. */}
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 pt-2.5 pb-1.5">
               {/* Every step's number and caption stay mounted in one cell and swap by transition,
                   so a change of step glides and the row keeps the tallest caption's height. */}
               <span
@@ -562,7 +575,7 @@ export function WrappedSetupPanel({
               <span
                 aria-hidden="true"
                 data-setup-swap=""
-                className="grid min-w-0 flex-1 text-sm font-medium text-pretty text-(--w-muted) max-sm:order-last max-sm:basis-full [&_strong]:font-medium [&_strong]:text-(--w-fg)"
+                className="grid min-w-0 flex-1 text-sm font-medium whitespace-nowrap text-(--w-muted) max-sm:order-last max-sm:basis-full [&_[data-then]]:px-1.5 [&_[data-then]]:text-(--w-faint) [&_strong]:font-medium [&_strong]:text-(--w-fg) [&>span]:truncate"
               >
                 {chapters.map(({ label, caption }, index) => (
                   <span key={label} data-swap={swapState(index, progress.step)}>
@@ -570,7 +583,7 @@ export function WrappedSetupPanel({
                   </span>
                 ))}
               </span>
-              <ol className="flex items-center max-sm:ms-auto">
+              <ol className="flex items-center self-center max-sm:ms-auto">
                 {chapters.map(({ label, hint }, index) => {
                   const state =
                     index < progress.step
@@ -622,7 +635,7 @@ export function WrappedSetupPanel({
                 type="button"
                 aria-label={playing ? gt`Pause the walkthrough` : gt`Play the walkthrough`}
                 onClick={togglePlayback}
-                className="-me-1 flex size-6 shrink-0 items-center justify-center rounded-full text-(--w-faint) transition-colors hover:bg-white/10 hover:text-(--w-fg)"
+                className="-me-1 flex size-6 shrink-0 items-center justify-center self-center rounded-full text-(--w-faint) transition-colors hover:bg-white/10 hover:text-(--w-fg)"
               >
                 {playing ? (
                   <PauseIcon aria-hidden="true" className="size-3" />
