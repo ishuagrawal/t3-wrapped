@@ -90,7 +90,7 @@ function getFormatters(locale: string): LocaleFormatters {
 }
 
 const MODEL_BRAND =
-  /^(?:claude|gpt|gemini|grok|kimi|qwen|deepseek|glm|llama|mistral)(?=[\s\d-])[\s-]*/i;
+  /^(?:claude|gpt|gemini|grok|muse|kimi|qwen|deepseek|glm|llama|mistral)(?=[\s\d-])[\s-]*/i;
 
 /**
  * A model's name without its brand, which its mark already shows: "Opus 5.5", "6.1-Sol". A name
