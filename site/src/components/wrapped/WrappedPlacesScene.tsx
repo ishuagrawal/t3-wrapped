@@ -1,9 +1,19 @@
 import { T, Var } from "gt-react";
 import { ArrowRightIcon, SmartphoneIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { SceneProps } from "./wrappedLabels";
-import { Chip, Dither, Line, SceneFrame, SceneHeader, Stat, StatPill, vars } from "./WrappedParts";
+import {
+  Chip,
+  Dither,
+  Line,
+  SceneFrame,
+  SceneHeader,
+  Stat,
+  StatPill,
+  isOutgoing,
+  vars,
+} from "./WrappedParts";
 import { BAYER, ditherPixels, mix, noise2, packRgba, smooth } from "./wrappedDither";
 import type { WrappedStats } from "./wrappedStats";
 import { TONES } from "./wrappedTones";
@@ -590,9 +600,10 @@ function ArcLayer({ pixels, flights }: { pixels: readonly ArcPixel[]; flights: n
   const started = useRef<{ key: string; at: number } | null>(null);
   const key = `${flights}:${pixels.length}:${pixels[0]?.index ?? -1}:${pixels.at(-1)?.index ?? -1}`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints a canvas on animation frames until the arcs land
-  useEffect(() => {
-    const context = canvas.current?.getContext("2d");
-    if (!context || pixels.length === 0) return;
+  useLayoutEffect(() => {
+    const node = canvas.current;
+    const context = node?.getContext("2d");
+    if (!node || !context || pixels.length === 0) return;
     const image = context.createImageData(ART, ART);
     const buffer = new Uint32Array(image.data.buffer);
     const durationMs = ARC_FLIGHT_MS * (1 + ARC_STAGGER * Math.max(0, flights - 1));
@@ -608,7 +619,7 @@ function ArcLayer({ pixels, flights }: { pixels: readonly ArcPixel[]; flights: n
       }
       context.putImageData(image, 0, 0);
     };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (isOutgoing(node) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       drawUntil(Infinity);
       return;
     }

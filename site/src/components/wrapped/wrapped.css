@@ -74,6 +74,18 @@
 }
 
 /*
+ * The receipt is paper inside a dark page, where `dark:` still matches, so its logos are pinned to
+ * their light-theme inks. Without this a black-and-white logo prints white on the paper.
+ */
+[data-wrapped-paper-mark] [data-provider-package-icon] {
+  fill: var(--icon-light);
+}
+
+[data-wrapped-paper-mark] [data-provider-package-icon] [data-icon-detail] {
+  fill: var(--path-light);
+}
+
+/*
  * The nebula overhangs the stage by more than it moves, so a gliding layer never shows an edge.
  * The overhang matches `OVERHANG_X` / `OVERHANG_Y` in wrappedScenery.ts.
  */

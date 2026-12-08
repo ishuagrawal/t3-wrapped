@@ -1,7 +1,13 @@
 import { xaiIcon } from "@t3tools/client-runtime/provider-clients";
 import type { UsageProviderKind } from "@t3tools/contracts";
 import { CpuIcon } from "lucide-react";
-import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 import { cn } from "../../lib/utils";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -10,6 +16,13 @@ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import type { DitherSurface } from "./wrappedDither";
 
 export const vars = (values: Record<`--${string}`, string | number>) => values as CSSProperties;
+
+/**
+ * The outgoing chapter is a fresh copy of the one just read, so anything drawn on animation frames
+ * has to show itself finished there instead of starting over.
+ */
+export const isOutgoing = (element: Element) =>
+  element.closest('[data-wrapped-stage="leave"]') !== null;
 
 /** Project colors, shared by the treemap and the summary card. */
 export const PROJECT_TINTS = ["#d2ff4d", "#ff6fc8", "#7cc4ff", "#ffb38a", "#5df2b6", "#b49bff"];
@@ -256,7 +269,10 @@ export function ModelMark({
   if (!harness) return <CpuIcon className={cn("text-(--w-muted)", className)} />;
   const { driverKind, label } = PROVIDER_PRESENTATION[harness];
   return (
-    <span className={cn("inline-flex shrink-0", !paper && "dark", className)}>
+    <span
+      data-wrapped-paper-mark={paper ? "" : undefined}
+      className={cn("inline-flex shrink-0", !paper && "dark", className)}
+    >
       {/* Grok's harness has no logo of its own yet, so it shows xAI's rather than initials. */}
       {harness === "grok" ? (
         <ProviderPackageIcon icon={xaiIcon} className="size-full" aria-hidden />
@@ -336,10 +352,10 @@ export function CountUp({
   const counter = useRef<HTMLSpanElement>(null);
   const final = format(value);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives a one-shot count on animation frames
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = counter.current;
     if (!node) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (isOutgoing(node) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       node.textContent = final;
       return;
     }
