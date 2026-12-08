@@ -31,6 +31,17 @@ pnpm preview    # serve the production build
 pnpm typecheck
 ```
 
+## Deploying
+
+The site is served as static files from the `t3code-wrapped` Vercel project, at
+https://t3-wrapped.vercel.app. Link this checkout once with `vercel link` (it writes the
+git-ignored `.vercel/` folder), then:
+
+```sh
+pnpm deploy:preview      # a preview URL; production is untouched
+pnpm deploy:production   # t3-wrapped.vercel.app
+```
+
 ## License
 
 T3 Code's source is MIT licensed; see [LICENSE](LICENSE). That license covers the source code only,

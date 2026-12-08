@@ -6,7 +6,9 @@
     "dev": "pnpm --filter @t3-wrapped/site dev",
     "build": "pnpm --filter @t3-wrapped/site build",
     "preview": "pnpm --filter @t3-wrapped/site preview",
-    "typecheck": "pnpm --filter @t3-wrapped/site typecheck"
+    "typecheck": "pnpm --filter @t3-wrapped/site typecheck",
+    "deploy:preview": "pnpm build && rm -rf site/dist/.vercel && cp -R .vercel site/dist/.vercel && cd site/dist && vercel deploy --yes",
+    "deploy:production": "pnpm build && rm -rf site/dist/.vercel && cp -R .vercel site/dist/.vercel && cd site/dist && vercel deploy --prod --yes"
   },
   "engines": {
     "node": ">=26"

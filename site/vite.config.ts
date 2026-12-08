@@ -41,5 +41,6 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
   },
   worker: { format: "es" },
-  build: { sourcemap: true },
+  // Source maps stay off: the site is deployed as static files, and the repository is private.
+  build: { sourcemap: false },
 });
