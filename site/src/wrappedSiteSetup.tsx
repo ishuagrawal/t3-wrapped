@@ -34,6 +34,9 @@ import { useAtomCommand } from "./state/use-atom-command";
 import setupPoster from "./wrappedSite/setup-poster.jpg";
 import setupMp4 from "./wrappedSite/setup.mp4";
 import setupWebm from "./wrappedSite/setup.webm";
+import tailscalePoster from "./wrappedSite/setup-tailscale-poster.jpg";
+import tailscaleMp4 from "./wrappedSite/setup-tailscale.mp4";
+import tailscaleWebm from "./wrappedSite/setup-tailscale.webm";
 
 /** The desktop app's first port choice; a bare code is tried there. */
 const DESKTOP_DEFAULT_ORIGIN = "http://127.0.0.1:3773";
@@ -41,12 +44,45 @@ const DESKTOP_DEFAULT_ORIGIN = "http://127.0.0.1:3773";
 /** Wrapped only reads threads and usage, so that is all the page asks for, whatever the link allows. */
 const WRAPPED_SCOPES = [AuthOrchestrationReadScope, AuthDiagnosticsReadScope];
 
-/** Where each step's cut begins in the preview recording, in seconds. */
-const STEP_STARTS = [0, 5.3, 6.97, 10.45] as const;
-/** The middle steps move quickly in the recording, so they play a little slower to be followed. */
-const STEP_RATES = [1, 0.65, 0.85, 1] as const;
-/** Until here the clip points at the Settings gear in its bottom-left corner. */
-const GEAR_UNTIL = 2.6;
+interface SetupClip {
+  readonly webm: string;
+  readonly mp4: string;
+  readonly poster: string;
+  /** Where each step begins in the recording, in seconds. */
+  readonly starts: readonly number[];
+  /** Steps that move quickly in the recording play a little slower, so they can be followed. */
+  readonly rates: readonly number[];
+  /** Until here the clip points at the Settings gear in its bottom-left corner. */
+  readonly gearUntil: number;
+  /** Steps whose framing puts a control low in the frame, so the bottom fade draws back. */
+  readonly floor: readonly number[];
+  /** Steps whose framing ends at the window's right edge, where its switches sit. */
+  readonly wide: readonly number[];
+}
+
+/** Pairing T3 Code on this computer, the desktop app's own address. */
+const THIS_COMPUTER_CLIP: SetupClip = {
+  webm: setupWebm,
+  mp4: setupMp4,
+  poster: setupPoster,
+  starts: [0, 5.3, 6.97, 10.45],
+  rates: [1, 0.65, 0.85, 1],
+  gearUntil: 2.6,
+  floor: [2],
+  wide: [],
+};
+
+/** Pairing another computer, which needs an https address: its Tailscale name. */
+const ANOTHER_COMPUTER_CLIP: SetupClip = {
+  webm: tailscaleWebm,
+  mp4: tailscaleMp4,
+  poster: tailscalePoster,
+  starts: [0, 6.37, 9.22, 13.94, 19.58],
+  rates: [1, 0.85, 0.85, 0.85, 1],
+  gearUntil: 2.7,
+  floor: [2, 3],
+  wide: [1, 2, 3],
+};
 
 /**
  * A pasted link, or a bare code when Network access is off and Settings offers only Copy code.
@@ -228,6 +264,7 @@ export function WrappedSetupPanel({
   readonly onPaired?: (environmentId: EnvironmentId) => void;
 }) {
   const adding = connected !== undefined;
+  const clip = adding ? ANOTHER_COMPUTER_CLIP : THIS_COMPUTER_CLIP;
   const gt = useGT();
   const pair = useAtomCommand(connectPairing, { reportFailure: false });
   const video = useRef<HTMLVideoElement>(null);
@@ -242,54 +279,97 @@ export function WrappedSetupPanel({
 
   // Each step is named for the control to click; the caption spells out the whole instruction,
   // with the names of the controls lit so they match what the clip shows.
-  const chapters = [
-    {
-      label: gt`Sharing & access`,
-      hint: gt`Open Settings, then Sharing & access`,
-      caption: (
-        <T>
-          Open <strong>Settings</strong>, then <strong>Sharing & access</strong>
-        </T>
-      ),
-    },
-    {
-      label: gt`Create link`,
-      hint: gt`Next to Authorized clients, click Create link`,
-      caption: (
-        <T>
-          Next to <strong>Authorized clients</strong>, click <strong>Create link</strong>
-        </T>
-      ),
-    },
-    {
-      label: gt`Read only`,
-      hint: gt`Choose Read only, then Create link`,
-      caption: (
-        <T>
-          Choose <strong>Read only</strong>, then <strong>Create link</strong>
-        </T>
-      ),
-    },
-    {
-      label: gt`Copy link`,
-      hint: gt`Click Copy link and paste it below`,
-      caption: (
-        <T>
-          Click <strong>Copy link</strong> and paste it below
-        </T>
-      ),
-    },
-  ];
+  const openAccess = {
+    label: gt`Sharing & access`,
+    hint: gt`Open Settings, then Sharing & access`,
+    caption: (
+      <T>
+        Open <strong>Settings</strong>, then <strong>Sharing & access</strong>
+      </T>
+    ),
+  };
+  const chapters = adding
+    ? [
+        openAccess,
+        {
+          label: gt`Network access`,
+          hint: gt`Turn on Network access, then Restart and enable`,
+          caption: (
+            <T>
+              Turn on <strong>Network access</strong>, then <strong>Restart and enable</strong>
+            </T>
+          ),
+        },
+        {
+          label: gt`Tailscale HTTPS`,
+          hint: gt`Turn on Tailscale HTTPS, then Enable`,
+          caption: (
+            <T>
+              Turn on <strong>Tailscale HTTPS</strong>, then <strong>Enable</strong>
+            </T>
+          ),
+        },
+        {
+          label: gt`Read only`,
+          hint: gt`Click Create link, choose Read only, then Create link`,
+          caption: (
+            <T>
+              Click <strong>Create link</strong>, choose <strong>Read only</strong>, then{" "}
+              <strong>Create link</strong>
+            </T>
+          ),
+        },
+        {
+          label: gt`Copy link`,
+          hint: gt`Pick Tailscale HTTPS, click Copy link and paste it below`,
+          caption: (
+            <T>
+              Pick <strong>Tailscale HTTPS</strong>, click <strong>Copy link</strong> and paste it
+              below
+            </T>
+          ),
+        },
+      ]
+    : [
+        openAccess,
+        {
+          label: gt`Create link`,
+          hint: gt`Next to Authorized clients, click Create link`,
+          caption: (
+            <T>
+              Next to <strong>Authorized clients</strong>, click <strong>Create link</strong>
+            </T>
+          ),
+        },
+        {
+          label: gt`Read only`,
+          hint: gt`Choose Read only, then Create link`,
+          caption: (
+            <T>
+              Choose <strong>Read only</strong>, then <strong>Create link</strong>
+            </T>
+          ),
+        },
+        {
+          label: gt`Copy link`,
+          hint: gt`Click Copy link and paste it below`,
+          caption: (
+            <T>
+              Click <strong>Copy link</strong> and paste it below
+            </T>
+          ),
+        },
+      ];
 
   const track = (element: HTMLVideoElement) => {
     const now = element.currentTime;
     const step = Math.max(
       0,
-      STEP_STARTS.findLastIndex((start) => now >= start),
+      clip.starts.findLastIndex((start) => now >= start),
     );
-    const start = STEP_STARTS[step] ?? 0;
-    const end = STEP_STARTS[step + 1] ?? (element.duration || now + 1);
-    const rate = STEP_RATES[step] ?? 1;
+    const start = clip.starts[step] ?? 0;
+    const end = clip.starts[step + 1] ?? (element.duration || now + 1);
+    const rate = clip.rates[step] ?? 1;
     if (element.playbackRate !== rate) element.playbackRate = rate;
     const looped = now + 1 < lastTime.current;
     lastTime.current = now;
@@ -303,8 +383,8 @@ export function WrappedSetupPanel({
   const jumpTo = (index: number) => {
     const element = video.current;
     if (!element) return;
-    element.currentTime = STEP_STARTS[index] ?? 0;
-    element.playbackRate = STEP_RATES[index] ?? 1;
+    element.currentTime = clip.starts[index] ?? 0;
+    element.playbackRate = clip.rates[index] ?? 1;
     lastTime.current = element.currentTime;
     setProgress((previous) => ({ step: index, fill: 0, loop: previous.loop + 1 }));
     void element.play().catch(() => {});
@@ -339,7 +419,7 @@ export function WrappedSetupPanel({
       const cause = squashAtomCommandFailure(result);
       setError(
         adding && assumedThisMachine
-          ? gt`Couldn't connect. A link from another computer has to start with https://, so turn on Tailscale HTTPS in its Sharing & access and make a new link.`
+          ? gt`Couldn't connect. A link from another computer has to start with https://. Follow the steps above on it, and pick Tailscale HTTPS before you copy the link.`
           : cause instanceof Error
             ? (thrownErrorMessage(cause, m) ?? cause.message)
             : gt`Couldn't connect to T3 Code on this computer.`,
@@ -422,16 +502,21 @@ export function WrappedSetupPanel({
               {loaded ? (
                 <video
                   ref={video}
-                  aria-label={gt`Screen recording: creating a pairing link in T3 Code`}
+                  aria-label={
+                    adding
+                      ? gt`Screen recording: sharing T3 Code over Tailscale HTTPS`
+                      : gt`Screen recording: creating a pairing link in T3 Code`
+                  }
                   data-setup-clip=""
                   data-gear={
-                    progress.step === 0 && progress.fill * STEP_STARTS[1] < GEAR_UNTIL
+                    progress.step === 0 && progress.fill * (clip.starts[1] ?? 0) < clip.gearUntil
                       ? ""
                       : undefined
                   }
-                  data-floor={progress.step === 2 ? "" : undefined}
+                  data-floor={clip.floor.includes(progress.step) ? "" : undefined}
+                  data-wide={clip.wide.includes(progress.step) ? "" : undefined}
                   className="block aspect-[1040/442] w-full"
-                  poster={setupPoster}
+                  poster={clip.poster}
                   autoPlay={!reduceMotion}
                   muted
                   loop
@@ -441,8 +526,8 @@ export function WrappedSetupPanel({
                   onPlay={() => setPlaying(true)}
                   onPause={() => setPlaying(false)}
                 >
-                  <source src={setupWebm} type="video/webm" />
-                  <source src={setupMp4} type="video/mp4" />
+                  <source src={clip.webm} type="video/webm" />
+                  <source src={clip.mp4} type="video/mp4" />
                 </video>
               ) : (
                 <span className="block aspect-[1040/442] w-full" />
@@ -594,8 +679,8 @@ export function WrappedSetupPanel({
           {adding ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               <T>
-                On the other computer, turn on <strong>Tailscale HTTPS</strong> in Sharing & access
-                first, so its link starts with https://.
+                Do these steps on the other computer. Both need <strong>Tailscale</strong> running
+                on the same tailnet, with HTTPS certificates on.
               </T>
             </span>
           ) : (

@@ -100,8 +100,9 @@
 /*
  * The recording is cropped tight, so UI runs off its edges; they fade rather than cut words. The
  * Settings gear that step one clicks sits in the bottom-left corner, so that corner opens while
- * the clip points at it. Step three holds the whole dialog in one framing, which puts its Create
- * link low in the frame, so the bottom fade draws back for that step.
+ * the clip points at it. A step whose framing puts a control low in the frame draws the bottom
+ * fade back, and one framed against the window's right edge, where its switches sit, draws back the
+ * right fade: nothing is cut off there.
  */
 @property --setup-gear {
   syntax: "<number>";
@@ -115,15 +116,22 @@
   initial-value: 78%;
 }
 
+@property --setup-right {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 84%;
+}
+
 [data-setup-clip] {
   mask-image:
     radial-gradient(10rem 6.5rem at 0 100%, rgb(0 0 0 / var(--setup-gear)) 40%, transparent),
-    linear-gradient(90deg, transparent, #000 13%, #000 84%, transparent),
+    linear-gradient(90deg, transparent, #000 13%, #000 var(--setup-right), transparent),
     linear-gradient(#000 var(--setup-floor), transparent);
   mask-composite: add, intersect;
   transition:
     --setup-gear 500ms var(--setup-ease-out),
-    --setup-floor 500ms var(--setup-ease-out);
+    --setup-floor 500ms var(--setup-ease-out),
+    --setup-right 500ms var(--setup-ease-out);
 }
 
 [data-setup-clip][data-gear] {
@@ -132,6 +140,10 @@
 
 [data-setup-clip][data-floor] {
   --setup-floor: 96%;
+}
+
+[data-setup-clip][data-wide] {
+  --setup-right: 97%;
 }
 
 @media (prefers-reduced-motion: reduce) {
