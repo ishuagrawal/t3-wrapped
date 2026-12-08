@@ -18,7 +18,8 @@ import {
   MessagesSquareIcon,
   type LucideIcon,
 } from "lucide-react";
-import * as DateTime from "effect/DateTime";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   useEffect,
   useLayoutEffect,
@@ -33,6 +34,7 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
+import { environmentPresentations } from "../../state/presentation";
 import { useUsage, type UsageView } from "../../state/usage";
 import { useWrappedHistory, type EnvironmentWrappedHistory } from "../../state/wrappedHistory";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
@@ -64,8 +66,8 @@ import {
   wrappedWindow,
   type WrappedGap,
   type WrappedStats,
-  type WrappedThreadInput,
 } from "./wrappedStats";
+import { wrappedThreadInputs } from "./wrappedThreads";
 import "./wrapped.css";
 
 function BackdropLayerCanvas({
@@ -935,66 +937,22 @@ function WrappedPageContent({
 }) {
   const [askingAccess, setAskingAccess] = useState(true);
   const projects = useProjects();
-  const ready = !history.some(({ isPending }) => isPending) && !usage.isPending;
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  // Waits for every machine that may still answer; one that is off or refused shows as a gap.
+  const waitsOn = (environmentId: EnvironmentId) => {
+    const phase = presentations.get(environmentId)?.connection.phase;
+    return phase === "available" || phase === "connecting" || phase === "connected";
+  };
+  const ready =
+    !history.some(({ environmentId, isPending }) => isPending && waitsOn(environmentId)) &&
+    !usage.environments.some(
+      ({ environmentId, isPending, summary, error }) =>
+        waitsOn(environmentId) && (isPending || (summary === null && error === null)),
+    );
 
   let live: Story | null = null;
   if (ready) {
-    const projectTitles = new Map(
-      projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
-    );
-    const threads = history.flatMap(({ environmentId, label, threads }) =>
-      threads.map((thread): WrappedThreadInput => {
-        const projectKey = `${environmentId}:${thread.projectId}`;
-        return {
-          id: `${environmentId}:${thread.id}`,
-          rootId: `${environmentId}:${thread.lineage.rootThreadId}`,
-          parentId: thread.lineage.parentThreadId
-            ? `${environmentId}:${thread.lineage.parentThreadId}`
-            : null,
-          agent: thread.providerInstanceId,
-          createdAt: DateTime.formatIso(thread.createdAt),
-          updatedAt: DateTime.formatIso(thread.updatedAt),
-          projectKey,
-          projectTitle: projectTitles.get(projectKey) ?? thread.projectId,
-          machineKey: environmentId,
-          machineTitle: label,
-          fromPhone: thread.creationSource === "mobile",
-          imported: thread.historyOrigin === "v1_import",
-          sentFrom:
-            thread.delegatedFrom?.environmentId ??
-            (thread.workflowRun !== undefined && thread.workflowRun.environmentId !== environmentId
-              ? thread.workflowRun.environmentId
-              : null),
-          handedOffTo: thread.handoff?.state === "departed" ? thread.handoff.environmentId : null,
-          title: thread.title,
-          items: thread.itemCount,
-          model: thread.modelSelection.model,
-          kind:
-            thread.lineage.relationshipToParent === "subagent"
-              ? "subagent"
-              : thread.lineage.sideChat || thread.lineage.workflowStep
-                ? "internal"
-                : thread.lineage.relationshipToParent === "fork"
-                  ? "fork"
-                  : "thread",
-          pullRequests: (thread.pullRequests ?? [])
-            .filter((link) => link.source !== "stack-dismissed")
-            .map(({ url, snapshot }) => ({
-              key: url,
-              state:
-                snapshot?.state === "open" ||
-                snapshot?.state === "closed" ||
-                snapshot?.state === "merged"
-                  ? snapshot.state
-                  : "unknown",
-              title: snapshot?.title ?? null,
-              additions: snapshot?.additions ?? null,
-              deletions: snapshot?.deletions ?? null,
-              mergedAt: snapshot?.mergedAt ?? null,
-            })),
-        };
-      }),
-    );
+    const threads = wrappedThreadInputs(history, projects);
     const stats = wrappedStats(
       { ...usage.merged, cacheSavingsUsd: usage.merged.costQuality.cacheSavingsUsd },
       threads,

@@ -1,8 +1,9 @@
 # T3 Wrapped
 
 A look back at your year in [T3 Code](https://github.com/pingdotgg/t3code), as a standalone
-website. It connects to T3 Code running on your own computer and reads your year from it; nothing
-is uploaded or collected.
+website. It connects to T3 Code running on your own computers, one or several, and reads your year
+from them; nothing is uploaded or collected. Work that appears on more than one computer, such as a
+thread handed from one to another, is counted once.
 
 Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 

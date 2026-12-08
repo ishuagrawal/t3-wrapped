@@ -9,8 +9,17 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT } from "gt-react";
-import { ArrowRightIcon, LoaderCircleIcon, LockIcon, PauseIcon, PlayIcon } from "lucide-react";
-import { type CSSProperties, type FormEvent, useRef, useState } from "react";
+import {
+  ArrowRightIcon,
+  LoaderCircleIcon,
+  LockIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react";
+import { type CSSProperties, type FormEvent, type Ref, useRef, useState } from "react";
 
 import "./wrappedSite/setup.css";
 
@@ -39,35 +48,120 @@ const STEP_RATES = [1, 0.65, 0.85, 1] as const;
 /** Until here the clip points at the Settings gear in its bottom-left corner. */
 const GEAR_UNTIL = 2.6;
 
-// Settings copies the LAN address when Network access is on, but an HTTPS page may only call
-// plain HTTP on loopback. This page runs on the machine it reads, so the same port answers there.
-function onThisMachine(host: string): string {
-  const url = new URL(host);
-  if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) url.hostname = "127.0.0.1";
-  return url.origin;
-}
-
-/** A pasted link, or a bare code when Network access is off and Settings offers only Copy code. */
+/**
+ * A pasted link, or a bare code when Network access is off and Settings offers only Copy code.
+ * Settings copies the LAN address when Network access is on, but an HTTPS page may only call plain
+ * HTTP on loopback, so such a link is tried on this machine's same port. Another machine needs an
+ * HTTPS link, such as its Tailscale name.
+ */
 function readPairingInput(value: string) {
   const trimmed = value.trim();
   if (/^[A-Za-z0-9]{8,32}$/u.test(trimmed)) {
-    return { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed };
+    return { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, assumedThisMachine: true };
   }
   const fields = parsePairingUrlFields(trimmed);
-  return fields === null ? null : { ...fields, host: onThisMachine(fields.host) };
+  if (fields === null) return null;
+  const url = new URL(fields.host);
+  const assumedThisMachine = url.protocol === "http:" && !isLoopbackHostname(url.hostname);
+  if (assumedThisMachine) url.hostname = "127.0.0.1";
+  return { ...fields, host: url.origin, assumedThisMachine };
 }
 
 /**
  * The one reassurance under the call to action: where the data goes, said plainly enough to check.
  * Spans only, since on the connected cover it sits inside the scene's footnote paragraph.
  */
-export function WrappedSiteNote() {
+export function WrappedSiteNote({ computers = 1 }: { readonly computers?: number }) {
   return (
     <span className="flex gap-2 font-mono text-2xs leading-relaxed text-(--w-muted)">
       <LockIcon aria-hidden="true" className="mt-[0.25em] size-3 shrink-0" />
       <span className="text-pretty">
-        <T>Read straight from T3 Code on this computer. Nothing is uploaded or collected.</T>
+        {computers > 1 ? (
+          <T>Read straight from T3 Code on these computers. Nothing is uploaded or collected.</T>
+        ) : (
+          <T>Read straight from T3 Code on this computer. Nothing is uploaded or collected.</T>
+        )}
       </span>
+    </span>
+  );
+}
+
+export interface WrappedSiteMachine {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** T3 Code there no longer accepts this browser's link. */
+  readonly refused: boolean;
+}
+
+/**
+ * The connected cover's small print: each computer the story is read from, with a way to drop it
+ * and to add another. Spans and buttons only, since it sits inside the scene's footnote paragraph.
+ */
+export function WrappedSiteMachines({
+  machines,
+  onAdd,
+  onRemove,
+  addRef,
+}: {
+  readonly machines: readonly WrappedSiteMachine[];
+  readonly onAdd: () => void;
+  readonly onRemove: (environmentId: EnvironmentId) => void;
+  readonly addRef?: Ref<HTMLButtonElement>;
+}) {
+  const gt = useGT();
+  return (
+    <span className="flex flex-col gap-3">
+      <span role="list" aria-label={gt`Computers`} className="flex flex-wrap items-center gap-1.5">
+        {machines.map(({ environmentId, label, refused }) => (
+          <span
+            key={environmentId}
+            role="listitem"
+            data-site-machine={refused ? "refused" : ""}
+            className="font-mono text-2xs"
+          >
+            {refused ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      tabIndex={0}
+                      aria-label={gt`${{ label }} no longer accepts this browser's link`}
+                      className="flex items-center gap-1.5"
+                    />
+                  }
+                >
+                  <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
+                  {label}
+                </TooltipTrigger>
+                <TooltipPopup side="bottom">
+                  <T>It no longer accepts this browser's link. Add it again with a new one.</T>
+                </TooltipPopup>
+              </Tooltip>
+            ) : (
+              label
+            )}
+            <button
+              type="button"
+              aria-label={gt`Remove ${{ label }}`}
+              data-site-machine-remove=""
+              onClick={() => onRemove(environmentId)}
+            >
+              <XIcon aria-hidden="true" />
+            </button>
+          </span>
+        ))}
+        <button
+          ref={addRef}
+          type="button"
+          data-site-machine-add=""
+          className="font-mono text-2xs"
+          onClick={onAdd}
+        >
+          <PlusIcon aria-hidden="true" />
+          <T>Add a computer</T>
+        </button>
+      </span>
+      <WrappedSiteNote computers={machines.length} />
     </span>
   );
 }
@@ -119,14 +213,21 @@ export function WrappedSetupPanel({
   open,
   onOpenChange,
   reconnect = false,
+  connected,
   onPaired,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** This browser's saved link stopped working, so setup is about making a new one. */
   readonly reconnect?: boolean;
+  /**
+   * Set when adding another computer: the names of those already read, by environment. The steps
+   * open straight away, and closing them ends the adding.
+   */
+  readonly connected?: ReadonlyMap<EnvironmentId, string>;
   readonly onPaired?: (environmentId: EnvironmentId) => void;
 }) {
+  const adding = connected !== undefined;
   const gt = useGT();
   const pair = useAtomCommand(connectPairing, { reportFailure: false });
   const video = useRef<HTMLVideoElement>(null);
@@ -225,15 +326,23 @@ export function WrappedSetupPanel({
     }
     setBusy(true);
     setError(null);
-    const result = await pair({ ...input, scopes: WRAPPED_SCOPES });
+    const { assumedThisMachine, ...pairing } = input;
+    const result = await pair({ ...pairing, scopes: WRAPPED_SCOPES });
     setBusy(false);
-    if (result._tag === "Success") onPaired?.(result.value);
+    if (result._tag === "Success") {
+      // The same machine keeps its one identity over every link, so pairing it again adds nothing.
+      const label = connected?.get(result.value);
+      if (label === undefined) onPaired?.(result.value);
+      else setError(gt`That link is for ${{ label }}, which is already connected.`);
+    }
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const cause = squashAtomCommandFailure(result);
       setError(
-        cause instanceof Error
-          ? (thrownErrorMessage(cause, m) ?? cause.message)
-          : gt`Couldn't connect to T3 Code on this computer.`,
+        adding && assumedThisMachine
+          ? gt`Couldn't connect. A link from another computer has to start with https://, so turn on Tailscale HTTPS in its Sharing & access and make a new link.`
+          : cause instanceof Error
+            ? (thrownErrorMessage(cause, m) ?? cause.message)
+            : gt`Couldn't connect to T3 Code on this computer.`,
       );
     }
   };
@@ -442,6 +551,7 @@ export function WrappedSetupPanel({
           <form data-setup-item="support" className="mt-6 flex gap-2" onSubmit={submit}>
             <WrappedField
               ref={field}
+              autoFocus={adding}
               className="min-w-0 flex-1"
               aria-label={gt`Pairing code or link`}
               placeholder={gt`Paste the code or link`}
@@ -481,7 +591,16 @@ export function WrappedSetupPanel({
         </p>
       ) : (
         <p data-wrapped-glide="fade" className={cn("px-0.5", open ? "mt-3" : "mt-5")}>
-          <WrappedSiteNote />
+          {adding ? (
+            <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
+              <T>
+                On the other computer, turn on <strong>Tailscale HTTPS</strong> in Sharing & access
+                first, so its link starts with https://.
+              </T>
+            </span>
+          ) : (
+            <WrappedSiteNote />
+          )}
         </p>
       )}
     </div>
