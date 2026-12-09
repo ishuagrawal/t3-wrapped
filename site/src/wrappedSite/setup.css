@@ -293,3 +293,12 @@
     background-color: color-mix(in oklab, var(--w-accent) 12%, transparent);
   }
 }
+
+/* The coverage tip over the computer list, sunk into the sky like the route picker. */
+[data-site-machines-tip] {
+  border-radius: 0.875rem;
+  background-color: color-mix(in oklab, var(--w-bg) 55%, black);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 12%, transparent),
+    inset 0 1px 3px rgb(0 0 0 / 0.35);
+}

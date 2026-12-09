@@ -11,6 +11,7 @@ import {
 import { T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
+  LaptopIcon,
   LoaderCircleIcon,
   LockIcon,
   PauseIcon,
@@ -26,7 +27,7 @@ import "./wrappedSite/setup.css";
 import { parsePairingUrlFields } from "./components/settings/ConnectionsSettings.logic";
 import { WrappedButton, WrappedField, WrappedNudge } from "./components/wrapped/WrappedControls";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./components/ui/tooltip";
-import { connectPairing } from "./connection/onboarding";
+import { connectPairing, reachesEnvironment } from "./connection/onboarding";
 import { isLoopbackHostname } from "./environments/primary/target";
 import { m } from "./i18n/messages";
 import { cn } from "./lib/utils";
@@ -200,9 +201,17 @@ async function awaitNetworkPermission(host: string) {
  * The one reassurance under the call to action: where the data goes, said plainly enough to check.
  * Spans only, since on the connected cover it sits inside the scene's footnote paragraph.
  */
-export function WrappedSiteNote({ computers = 1 }: { readonly computers?: number }) {
+export function WrappedSiteNote({
+  computers = 1,
+  className,
+}: {
+  readonly computers?: number;
+  readonly className?: string;
+}) {
   return (
-    <span className="flex gap-2 font-mono text-2xs leading-relaxed text-(--w-muted)">
+    <span
+      className={cn("flex gap-2 font-mono text-2xs leading-relaxed text-(--w-muted)", className)}
+    >
       <LockIcon aria-hidden="true" className="mt-[0.25em] size-3 shrink-0" />
       <span className="text-pretty">
         {computers > 1 ? (
@@ -239,8 +248,23 @@ export function WrappedSiteMachines({
 }) {
   const gt = useGT();
   return (
-    <span className="flex flex-col gap-3">
-      <span role="list" aria-label={gt`Computers`} className="flex flex-wrap items-center gap-1.5">
+    <span className="flex flex-col">
+      <span data-site-machines-tip="" className="flex w-fit max-w-full gap-2.5 py-2.5 ps-3 pe-4">
+        <LaptopIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-(--w-accent)" />
+        <span className="flex flex-col gap-0.5 text-xs leading-snug">
+          <span className="font-medium text-(--w-fg)">
+            <T>Use T3 Code on other computers too?</T>
+          </span>
+          <span className="text-(--w-muted)">
+            <T>Add each one. Your stats only include the computers below.</T>
+          </span>
+        </span>
+      </span>
+      <span
+        role="list"
+        aria-label={gt`Computers`}
+        className="mt-2.5 flex flex-wrap items-center gap-1.5"
+      >
         {machines.map(({ environmentId, label, refused }) => (
           <span
             key={environmentId}
@@ -290,7 +314,7 @@ export function WrappedSiteMachines({
           <T>Add a computer</T>
         </button>
       </span>
-      <WrappedSiteNote computers={machines.length} />
+      <WrappedSiteNote computers={machines.length} className="mt-5 text-(--w-faint)" />
     </span>
   );
 }
@@ -361,6 +385,7 @@ export function WrappedSetupPanel({
   const clip = adding ? ROUTE_CLIPS[route] : THIS_COMPUTER_CLIP;
   const gt = useGT();
   const pair = useAtomCommand(connectPairing, { reportFailure: false });
+  const reaches = useAtomCommand(reachesEnvironment, { reportFailure: false });
   const video = useRef<HTMLVideoElement>(null);
   const lastTime = useRef(0);
   const reduceMotion =
@@ -564,6 +589,22 @@ export function WrappedSetupPanel({
     else element.pause();
   };
 
+  const alreadyAddedError = (label: string) =>
+    gt`That link is for ${{ label }}, which is already added. Make the link in T3 Code on the other computer itself.`;
+
+  // A machine answers as itself at every address, so a link made on one already added (often from
+  // its Settings while another machine is selected there) is caught before its code is spent.
+  const findAlreadyAdded = async (host: string) => {
+    if (connected === undefined) return undefined;
+    const labels = await Promise.all(
+      [...connected].map(async ([environmentId, label]) => {
+        const result = await reaches({ host, environmentId });
+        return result._tag === "Success" && result.value ? label : undefined;
+      }),
+    );
+    return labels.find((label) => label !== undefined);
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const input = readPairingInput(link, { adding, address });
@@ -571,24 +612,36 @@ export function WrappedSetupPanel({
       setError(gt`That doesn't look like a pairing code or link.`);
       return;
     }
+    setBusy(true);
+    setError(null);
     if ("address" in input) {
+      const label = await findAlreadyAdded(input.address);
+      setBusy(false);
+      if (label !== undefined) {
+        setError(alreadyAddedError(label));
+        return;
+      }
       setAddress(input.address);
       setLink("");
-      setError(null);
       field.current?.focus({ preventScroll: true });
       return;
     }
-    setBusy(true);
-    setError(null);
     const { route: via, ...pairing } = input;
     await awaitNetworkPermission(pairing.host);
+    // A bare code goes to this computer whatever made it, so its own failure message covers it.
+    const label = via === "this-computer" ? undefined : await findAlreadyAdded(pairing.host);
+    if (label !== undefined) {
+      setBusy(false);
+      setError(alreadyAddedError(label));
+      return;
+    }
     const result = await pair({ ...pairing, scopes: WRAPPED_SCOPES });
     setBusy(false);
     if (result._tag === "Success") {
       // The same machine keeps its one identity over every link, so pairing it again adds nothing.
       const label = connected?.get(result.value);
       if (label === undefined) onPaired?.(result.value);
-      else setError(gt`That link is for ${{ label }}, which is already connected.`);
+      else setError(alreadyAddedError(label));
     }
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const cause = squashAtomCommandFailure(result);
@@ -663,24 +716,31 @@ export function WrappedSetupPanel({
 
         <div data-setup-state={open ? "shown" : "hidden"} inert={open ? undefined : true}>
           {adding ? (
-            <fieldset data-setup-item="" data-setup-routes="" className="mb-4">
-              <legend className="sr-only">
-                <T>How this browser reaches the other computer</T>
-              </legend>
-              {routes.map(({ id, label }) => (
-                <label key={id} data-setup-route="" data-checked={route === id || undefined}>
-                  <input
-                    type="radio"
-                    name="setup-route"
-                    value={id}
-                    checked={route === id}
-                    onChange={() => chooseRoute(id)}
-                    className="sr-only"
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
+            <div data-setup-item="" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <fieldset data-setup-routes="">
+                <legend className="sr-only">
+                  <T>How this browser reaches the other computer</T>
+                </legend>
+                {routes.map(({ id, label }) => (
+                  <label key={id} data-setup-route="" data-checked={route === id || undefined}>
+                    <input
+                      type="radio"
+                      name="setup-route"
+                      value={id}
+                      checked={route === id}
+                      onChange={() => chooseRoute(id)}
+                      className="sr-only"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <p className="text-sm font-medium text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
+                <T>
+                  Do these steps <strong>on the computer you're adding</strong>.
+                </T>
+              </p>
+            </div>
           ) : null}
           <div
             data-setup-item="lead"
@@ -911,19 +971,18 @@ export function WrappedSetupPanel({
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               {route === "connect" ? (
                 <T>
-                  Do these steps on the other computer, with <strong>T3 Connect</strong> on there.
-                  Paste its <strong>MCP URL</strong> first, then its code.
+                  Turn on <strong>T3 Connect</strong> there. Paste its <strong>MCP URL</strong>{" "}
+                  first, then its code.
                 </T>
               ) : route === "tailscale" ? (
                 <T>
-                  Do these steps on the other computer. Both need <strong>Tailscale</strong> running
-                  on the same tailnet, with HTTPS certificates on.
+                  Both need <strong>Tailscale</strong> running on the same tailnet, with HTTPS
+                  certificates on.
                 </T>
               ) : (
                 <T>
-                  Do these steps on the other computer. Both need to be on the same network, with
-                  this page open in <strong>Chrome</strong>. Allow access to your local network when
-                  Chrome asks.
+                  Both need to be on the same network, with this page open in{" "}
+                  <strong>Chrome</strong>. Allow access to your local network when Chrome asks.
                 </T>
               )}
             </span>
