@@ -16,6 +16,8 @@ import {
   FileWarningIcon,
   RefreshCwIcon,
   MessagesSquareIcon,
+  Volume2Icon,
+  VolumeXIcon,
   type LucideIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -58,6 +60,7 @@ import { ModelMark, vars } from "./WrappedParts";
 import { sceneLayout, sceneScrim, stageSize, type StageSize } from "./wrappedScenery";
 import { toneStyle, type Tone } from "./wrappedTones";
 import { WrappedButton, WrappedNudge } from "./WrappedControls";
+import { createWrappedMusic, usePageVisible, useWrappedMusicMuted } from "./wrappedMusic";
 import { saveWrappedCard } from "./wrappedShare";
 import {
   EMPTY_WRAPPED_STATS,
@@ -352,6 +355,23 @@ function WrappedStory({
       clearDitherCache();
     };
   }, []);
+
+  // Music runs from the press that starts the story (even while it loads) until the cover returns.
+  const [music] = useState(createWrappedMusic);
+  const [musicMuted, setMusicMuted] = useWrappedMusicMuted();
+  const pageVisible = usePageVisible();
+  const inStory = index > 0 || queued;
+  const musicOn = inStory && !musicMuted && pageVisible;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the story's audio element; a click's effects run inside that click, so browsers allow the sound
+  useEffect(() => {
+    if (musicOn) music.play();
+    else music.pause();
+    if (!inStory) music.rewind();
+  }, [music, musicOn, inStory]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the audio element when Wrapped closes
+  useEffect(() => () => music.dispose(), [music]);
 
   // Schedule all chapter backdrops off the main thread in priority order: current, next, rest.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes prioritized scene list to the off-thread backdrop worker
@@ -922,6 +942,15 @@ function WrappedStory({
               </span>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2">
+              {index > 0 ? (
+                <WrappedButton
+                  look="round"
+                  aria-label={musicMuted ? gt`Turn music on` : gt`Turn music off`}
+                  onClick={() => setMusicMuted(!musicMuted)}
+                >
+                  {musicMuted ? <VolumeXIcon /> : <Volume2Icon />}
+                </WrappedButton>
+              ) : null}
               {index === LAST ? (
                 <>
                   <WrappedButton look="round" aria-label={gt`Start over`} onClick={reset}>
