@@ -48,6 +48,55 @@
   transition-delay: 120ms;
 }
 
+/* Adding a computer: which way this browser reaches it. An inset track like the field, the chosen way raised in glass. */
+[data-setup-routes] {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9999px;
+  background-color: color-mix(in oklab, var(--w-bg) 55%, black);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 12%, transparent),
+    inset 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+[data-setup-route] {
+  display: inline-flex;
+  align-items: center;
+  height: 1.875rem;
+  padding-inline: 0.875rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: color-mix(in oklab, var(--w-fg) 58%, transparent);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease;
+}
+
+[data-setup-route][data-checked] {
+  color: var(--w-fg);
+  background-color: color-mix(in oklab, var(--w-fg) 11%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 13%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--w-fg) 9%, transparent);
+}
+
+[data-setup-route]:has(:focus-visible) {
+  outline: 2px solid color-mix(in oklab, var(--w-accent) 80%, white);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-setup-route]:not([data-checked]):hover {
+    color: var(--w-fg);
+  }
+}
+
 /* The field and its small print sit on the nebula once the steps open, so a soft shade comes in under them. */
 [data-setup-veil] {
   position: absolute;

@@ -8,7 +8,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import {
   ArrowRightIcon,
   LoaderCircleIcon,
@@ -37,6 +37,12 @@ import setupWebm from "./wrappedSite/setup.webm";
 import tailscalePoster from "./wrappedSite/setup-tailscale-poster.jpg";
 import tailscaleMp4 from "./wrappedSite/setup-tailscale.mp4";
 import tailscaleWebm from "./wrappedSite/setup-tailscale.webm";
+import connectPoster from "./wrappedSite/setup-connect-poster.jpg";
+import connectMp4 from "./wrappedSite/setup-connect.mp4";
+import connectWebm from "./wrappedSite/setup-connect.webm";
+import localPoster from "./wrappedSite/setup-local-poster.jpg";
+import localMp4 from "./wrappedSite/setup-local.mp4";
+import localWebm from "./wrappedSite/setup-local.webm";
 
 /** The desktop app's first port choice; a bare code is tried there. */
 const DESKTOP_DEFAULT_ORIGIN = "http://127.0.0.1:3773";
@@ -72,8 +78,23 @@ const THIS_COMPUTER_CLIP: SetupClip = {
   wide: [],
 };
 
-/** Pairing another computer, which needs an https address: its Tailscale name. */
-const ANOTHER_COMPUTER_CLIP: SetupClip = {
+/** The ways this browser can reach another computer, each with its own steps there. */
+type Route = "connect" | "tailscale" | "local";
+
+/** Another computer's T3 Connect tunnel: its MCP URL gives the address, then a code. */
+const CONNECT_CLIP: SetupClip = {
+  webm: connectWebm,
+  mp4: connectMp4,
+  poster: connectPoster,
+  starts: [0, 4.68, 6.59, 12.05],
+  rates: [1, 0.85, 0.85, 1],
+  gearUntil: 2.77,
+  floor: [2],
+  wide: [1, 2, 3],
+};
+
+/** Another computer's Tailscale name, an https address any browser may call. */
+const TAILSCALE_CLIP: SetupClip = {
   webm: tailscaleWebm,
   mp4: tailscaleMp4,
   poster: tailscalePoster,
@@ -84,23 +105,95 @@ const ANOTHER_COMPUTER_CLIP: SetupClip = {
   wide: [1, 2, 3],
 };
 
+/** Another computer's local network address, which Chrome reaches once allowed. */
+const LOCAL_CLIP: SetupClip = {
+  webm: localWebm,
+  mp4: localMp4,
+  poster: localPoster,
+  starts: [0, 4.67, 8.43, 13.88],
+  rates: [1, 0.85, 0.85, 1],
+  gearUntil: 2.76,
+  floor: [2],
+  wide: [1, 2, 3],
+};
+
+const ROUTE_CLIPS: Record<Route, SetupClip> = {
+  connect: CONNECT_CLIP,
+  tailscale: TAILSCALE_CLIP,
+  local: LOCAL_CLIP,
+};
+
+type PairingInput =
+  | {
+      readonly host: string;
+      readonly pairingCode: string;
+      /** How the host was chosen, which decides what a failure says. */
+      readonly route: "as-pasted" | "this-computer" | "local" | "address";
+    }
+  /** An https address with no code, such as a T3 Connect MCP URL; the code comes next. */
+  | { readonly address: string };
+
+const HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/iu;
+
+function readAddress(value: string) {
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:\/\//iu.test(value) ? value : `https://${value}`);
+    return url.protocol === "https:" && HOSTNAME.test(url.hostname) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * A pasted link, or a bare code when Network access is off and Settings offers only Copy code.
- * Settings copies the LAN address when Network access is on, but an HTTPS page may only call plain
- * HTTP on loopback, so such a link is tried on this machine's same port. Another machine needs an
- * HTTPS link, such as its Tailscale name.
+ * A pasted link, a bare code, or an https address to send the next code to. Settings copies the
+ * LAN address when Network access is on. From an HTTPS page only Chromium browsers reach plain
+ * HTTP off loopback, and only for IP literals after Local Network Access, so the first computer's
+ * link is tried on loopback, and another computer's as pasted.
  */
-function readPairingInput(value: string) {
+function readPairingInput(
+  value: string,
+  input: { readonly adding: boolean; readonly address: string | null },
+): PairingInput | null {
   const trimmed = value.trim();
   if (/^[A-Za-z0-9]{8,32}$/u.test(trimmed)) {
-    return { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, assumedThisMachine: true };
+    return input.address === null
+      ? { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, route: "this-computer" }
+      : { host: input.address, pairingCode: trimmed, route: "address" };
   }
   const fields = parsePairingUrlFields(trimmed);
-  if (fields === null) return null;
+  if (fields === null) {
+    const address = readAddress(trimmed);
+    return address === null ? null : { address };
+  }
   const url = new URL(fields.host);
-  const assumedThisMachine = url.protocol === "http:" && !isLoopbackHostname(url.hostname);
-  if (assumedThisMachine) url.hostname = "127.0.0.1";
-  return { ...fields, host: url.origin, assumedThisMachine };
+  if (url.protocol === "https:" || isLoopbackHostname(url.hostname)) {
+    return { ...fields, route: "as-pasted" };
+  }
+  if (input.address !== null) {
+    return { host: input.address, pairingCode: fields.pairingCode, route: "address" };
+  }
+  if (input.adding) return { ...fields, route: "local" };
+  url.hostname = "127.0.0.1";
+  return { ...fields, host: url.origin, route: "this-computer" };
+}
+
+/**
+ * Chromium holds a request to this computer or the local network while it asks to allow that, often
+ * longer than pairing waits. When it is going to ask, an untimed first request waits for the answer.
+ */
+async function awaitNetworkPermission(host: string) {
+  const states = await Promise.all(
+    ["loopback-network", "local-network"].map((name) =>
+      navigator.permissions.query({ name: name as PermissionName }).then(
+        (status) => status.state,
+        () => null,
+      ),
+    ),
+  );
+  if (!states.includes("prompt")) return;
+  await fetch(new URL("/.well-known/t3/environment", host), {
+    signal: AbortSignal.timeout(120_000),
+  }).catch(() => {});
 }
 
 /**
@@ -264,7 +357,8 @@ export function WrappedSetupPanel({
   readonly onPaired?: (environmentId: EnvironmentId) => void;
 }) {
   const adding = connected !== undefined;
-  const clip = adding ? ANOTHER_COMPUTER_CLIP : THIS_COMPUTER_CLIP;
+  const [route, setRoute] = useState<Route>("connect");
+  const clip = adding ? ROUTE_CLIPS[route] : THIS_COMPUTER_CLIP;
   const gt = useGT();
   const pair = useAtomCommand(connectPairing, { reportFailure: false });
   const video = useRef<HTMLVideoElement>(null);
@@ -274,6 +368,7 @@ export function WrappedSetupPanel({
   const [progress, setProgress] = useState<Progress>({ step: 0, fill: 0, loop: 0 });
   const [playing, setPlaying] = useState(false);
   const [link, setLink] = useState("");
+  const [address, setAddress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -291,56 +386,106 @@ export function WrappedSetupPanel({
       </T>
     ),
   };
+  const networkAccess = {
+    label: gt`Network access`,
+    hint: gt`Turn on Network access, then Restart and enable`,
+    caption: (
+      <T>
+        <strong>Network access</strong>
+        <span data-then="">›</span>
+        <strong>Restart and enable</strong>
+      </T>
+    ),
+  };
+  const readOnlyLink = {
+    label: gt`Read only`,
+    hint: gt`Click Create link, choose Read only, then Create link`,
+    caption: (
+      <T>
+        <strong>Create link</strong>
+        <span data-then="">›</span>
+        <strong>Read only</strong>
+        <span data-then="">›</span>
+        <strong>Create link</strong>
+      </T>
+    ),
+  };
+  const routeChapters: Record<Route, (typeof openAccess)[]> = {
+    connect: [
+      openAccess,
+      {
+        label: gt`MCP URL`,
+        hint: gt`Next to MCP URL, click Copy and paste it below`,
+        caption: (
+          <T>
+            <strong>MCP URL</strong>
+            <span data-then="">›</span>
+            <strong>Copy</strong>, then paste it below
+          </T>
+        ),
+      },
+      readOnlyLink,
+      {
+        label: gt`Copy code`,
+        hint: gt`On the new link, click Copy code and paste it below`,
+        caption: (
+          <T>
+            <strong>Copy code</strong>, then paste it below
+          </T>
+        ),
+      },
+    ],
+    tailscale: [
+      openAccess,
+      networkAccess,
+      {
+        label: gt`Tailscale HTTPS`,
+        hint: gt`Turn on Tailscale HTTPS, then Enable`,
+        caption: (
+          <T>
+            <strong>Tailscale HTTPS</strong>
+            <span data-then="">›</span>
+            <strong>Enable</strong>
+          </T>
+        ),
+      },
+      readOnlyLink,
+      {
+        label: gt`Copy link`,
+        hint: gt`Pick Tailscale HTTPS, click Copy link and paste it below`,
+        caption: (
+          <T>
+            <strong>Tailscale HTTPS</strong>
+            <span data-then="">›</span>
+            <strong>Copy link</strong>
+          </T>
+        ),
+      },
+    ],
+    local: [
+      openAccess,
+      networkAccess,
+      readOnlyLink,
+      {
+        label: gt`Copy link`,
+        hint: gt`Pick Local network, click Copy link and paste it below`,
+        caption: (
+          <T>
+            <strong>Local network</strong>
+            <span data-then="">›</span>
+            <strong>Copy link</strong>
+          </T>
+        ),
+      },
+    ],
+  };
+  const routes: readonly { readonly id: Route; readonly label: string }[] = [
+    { id: "connect", label: gt`T3 Connect` },
+    { id: "tailscale", label: gt`Tailscale` },
+    { id: "local", label: gt`Local network` },
+  ];
   const chapters = adding
-    ? [
-        openAccess,
-        {
-          label: gt`Network access`,
-          hint: gt`Turn on Network access, then Restart and enable`,
-          caption: (
-            <T>
-              <strong>Network access</strong>
-              <span data-then="">›</span>
-              <strong>Restart and enable</strong>
-            </T>
-          ),
-        },
-        {
-          label: gt`Tailscale HTTPS`,
-          hint: gt`Turn on Tailscale HTTPS, then Enable`,
-          caption: (
-            <T>
-              <strong>Tailscale HTTPS</strong>
-              <span data-then="">›</span>
-              <strong>Enable</strong>
-            </T>
-          ),
-        },
-        {
-          label: gt`Read only`,
-          hint: gt`Click Create link, choose Read only, then Create link`,
-          caption: (
-            <T>
-              <strong>Create link</strong>
-              <span data-then="">›</span>
-              <strong>Read only</strong>
-              <span data-then="">›</span>
-              <strong>Create link</strong>
-            </T>
-          ),
-        },
-        {
-          label: gt`Copy link`,
-          hint: gt`Pick Tailscale HTTPS, click Copy link and paste it below`,
-          caption: (
-            <T>
-              <strong>Tailscale HTTPS</strong>
-              <span data-then="">›</span>
-              <strong>Copy link</strong>
-            </T>
-          ),
-        },
-      ]
+    ? routeChapters[route]
     : [
         openAccess,
         {
@@ -403,6 +548,15 @@ export function WrappedSetupPanel({
     void element.play().catch(() => {});
   };
 
+  // The new route's clip mounts in the old one's place and plays from its first step.
+  const chooseRoute = (next: Route) => {
+    setRoute(next);
+    setAddress(null);
+    setError(null);
+    lastTime.current = 0;
+    setProgress((previous) => ({ step: 0, fill: 0, loop: previous.loop + 1 }));
+  };
+
   const togglePlayback = () => {
     const element = video.current;
     if (!element) return;
@@ -412,14 +566,22 @@ export function WrappedSetupPanel({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const input = readPairingInput(link);
+    const input = readPairingInput(link, { adding, address });
     if (input === null) {
       setError(gt`That doesn't look like a pairing code or link.`);
       return;
     }
+    if ("address" in input) {
+      setAddress(input.address);
+      setLink("");
+      setError(null);
+      field.current?.focus({ preventScroll: true });
+      return;
+    }
     setBusy(true);
     setError(null);
-    const { assumedThisMachine, ...pairing } = input;
+    const { route: via, ...pairing } = input;
+    await awaitNetworkPermission(pairing.host);
     const result = await pair({ ...pairing, scopes: WRAPPED_SCOPES });
     setBusy(false);
     if (result._tag === "Success") {
@@ -431,11 +593,13 @@ export function WrappedSetupPanel({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const cause = squashAtomCommandFailure(result);
       setError(
-        adding && assumedThisMachine
-          ? gt`Couldn't connect. A link from another computer has to start with https://. Follow the steps above on it, and pick Tailscale HTTPS before you copy the link.`
-          : cause instanceof Error
-            ? (thrownErrorMessage(cause, m) ?? cause.message)
-            : gt`Couldn't connect to T3 Code on this computer.`,
+        via === "local"
+          ? gt`Couldn't reach it on your local network. Open this page in Chrome and allow access to your local network when it asks, or use T3 Connect or Tailscale.`
+          : adding && via === "this-computer"
+            ? gt`Couldn't connect. A code on its own only reaches this computer. Paste the other computer's link, or its MCP URL first.`
+            : cause instanceof Error
+              ? (thrownErrorMessage(cause, m) ?? cause.message)
+              : gt`Couldn't connect to T3 Code on this computer.`,
       );
     }
   };
@@ -460,6 +624,7 @@ export function WrappedSetupPanel({
   };
   const closeSteps = () => {
     video.current?.pause();
+    setAddress(null);
     onOpenChange(false);
     requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
@@ -497,6 +662,26 @@ export function WrappedSetupPanel({
         </div>
 
         <div data-setup-state={open ? "shown" : "hidden"} inert={open ? undefined : true}>
+          {adding ? (
+            <fieldset data-setup-item="" data-setup-routes="" className="mb-4">
+              <legend className="sr-only">
+                <T>How this browser reaches the other computer</T>
+              </legend>
+              {routes.map(({ id, label }) => (
+                <label key={id} data-setup-route="" data-checked={route === id || undefined}>
+                  <input
+                    type="radio"
+                    name="setup-route"
+                    value={id}
+                    checked={route === id}
+                    onChange={() => chooseRoute(id)}
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
           <div
             data-setup-item="lead"
             data-wrapped-setup-hull=""
@@ -514,11 +699,16 @@ export function WrappedSetupPanel({
             >
               {loaded ? (
                 <video
+                  key={adding ? route : "this-computer"}
                   ref={video}
                   aria-label={
-                    adding
-                      ? gt`Screen recording: sharing T3 Code over Tailscale HTTPS`
-                      : gt`Screen recording: creating a pairing link in T3 Code`
+                    !adding
+                      ? gt`Screen recording: creating a pairing link in T3 Code`
+                      : route === "connect"
+                        ? gt`Screen recording: copying the MCP URL and a code in T3 Code`
+                        : route === "tailscale"
+                          ? gt`Screen recording: sharing T3 Code over Tailscale HTTPS`
+                          : gt`Screen recording: sharing T3 Code on the local network`
                   }
                   data-setup-clip=""
                   data-gear={
@@ -652,7 +842,15 @@ export function WrappedSetupPanel({
               autoFocus={adding}
               className="min-w-0 flex-1"
               aria-label={gt`Pairing code or link`}
-              placeholder={gt`Paste the code or link`}
+              placeholder={
+                address !== null
+                  ? gt`Now paste its code`
+                  : !adding
+                    ? gt`Paste the code or link`
+                    : route === "connect"
+                      ? gt`Paste its MCP URL`
+                      : gt`Paste its link`
+              }
               value={link}
               onChange={(event) => {
                 setLink(event.target.value);
@@ -689,12 +887,45 @@ export function WrappedSetupPanel({
         </p>
       ) : (
         <p data-wrapped-glide="fade" className={cn("px-0.5", open ? "mt-3" : "mt-5")}>
-          {adding ? (
+          {address !== null ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               <T>
-                Do these steps on the other computer. Both need <strong>Tailscale</strong> running
-                on the same tailnet, with HTTPS certificates on.
-              </T>
+                Connecting through{" "}
+                <strong>
+                  <Var>{new URL(address).host}</Var>
+                </strong>
+                . Now paste a code from that computer: Create link › Read only › Copy code.
+              </T>{" "}
+              <button
+                type="button"
+                className="text-(--w-fg) underline decoration-(--w-faint) underline-offset-2 hover:decoration-(--w-fg)"
+                onClick={() => {
+                  setAddress(null);
+                  field.current?.focus({ preventScroll: true });
+                }}
+              >
+                <T>Change</T>
+              </button>
+            </span>
+          ) : adding ? (
+            <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
+              {route === "connect" ? (
+                <T>
+                  Do these steps on the other computer, with <strong>T3 Connect</strong> on there.
+                  Paste its <strong>MCP URL</strong> first, then its code.
+                </T>
+              ) : route === "tailscale" ? (
+                <T>
+                  Do these steps on the other computer. Both need <strong>Tailscale</strong> running
+                  on the same tailnet, with HTTPS certificates on.
+                </T>
+              ) : (
+                <T>
+                  Do these steps on the other computer. Both need to be on the same network, with
+                  this page open in <strong>Chrome</strong>. Allow access to your local network when
+                  Chrome asks.
+                </T>
+              )}
             </span>
           ) : (
             <WrappedSiteNote />
