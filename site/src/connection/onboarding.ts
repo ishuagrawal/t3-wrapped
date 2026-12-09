@@ -1,9 +1,17 @@
-import { ConnectionOnboarding } from "@t3tools/client-runtime/connection";
+import {
+  ConnectionBlockedError,
+  ConnectionOnboarding,
+  mapRemoteEnvironmentError,
+} from "@t3tools/client-runtime/connection";
+import {
+  fetchRemoteEnvironmentDescriptor,
+  normalizeHttpBaseUrl,
+} from "@t3tools/client-runtime/environment";
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "./runtime";
@@ -36,10 +44,22 @@ export const connectSshEnvironment = createRuntimeCommand(connectionAtomRuntime,
     ),
 });
 
-export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
-  label: "web:connection:reaches-environment",
-  execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>
-    ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.reaches(input)),
+/** Which computer answers at `host`. Nothing is sent but the question, so no code is spent. */
+export const describeEnvironment = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:describe-environment",
+  execute: (input: { readonly host: string }) =>
+    Effect.try({
+      try: () => normalizeHttpBaseUrl(input.host),
+      catch: () =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          detail: "The environment URL is invalid.",
+        }),
+    }).pipe(
+      Effect.flatMap((httpBaseUrl) =>
+        fetchRemoteEnvironmentDescriptor({ httpBaseUrl }).pipe(
+          Effect.mapError(mapRemoteEnvironmentError),
+        ),
+      ),
     ),
 });

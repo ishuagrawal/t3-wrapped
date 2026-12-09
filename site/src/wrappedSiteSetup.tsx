@@ -27,11 +27,18 @@ import "./wrappedSite/setup.css";
 import { parsePairingUrlFields } from "./components/settings/ConnectionsSettings.logic";
 import { WrappedButton, WrappedField, WrappedNudge } from "./components/wrapped/WrappedControls";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./components/ui/tooltip";
-import { connectPairing, reachesEnvironment } from "./connection/onboarding";
+import { connectPairing, describeEnvironment } from "./connection/onboarding";
 import { isLoopbackHostname } from "./environments/primary/target";
 import { m } from "./i18n/messages";
 import { cn } from "./lib/utils";
 import { useAtomCommand } from "./state/use-atom-command";
+import {
+  addressRoute,
+  networkAccessBlocked,
+  pairingProblem,
+  type PairingProblem,
+  versionProblem,
+} from "./wrappedSitePairing";
 import setupPoster from "./wrappedSite/setup-poster.jpg";
 import setupMp4 from "./wrappedSite/setup.mp4";
 import setupWebm from "./wrappedSite/setup.webm";
@@ -128,18 +135,29 @@ type PairingInput =
   | {
       readonly host: string;
       readonly pairingCode: string;
-      /** How the host was chosen, which decides what a failure says. */
-      readonly route: "as-pasted" | "this-computer" | "local" | "address";
+      /**
+       * How the host was chosen, which decides what a failure says. A bare `code` is guessed to be
+       * for this computer, while `this-computer` is a pasted link moved to loopback.
+       */
+      readonly route: "as-pasted" | "this-computer" | "code" | "local" | "address";
     }
   /** An https address with no code, such as a T3 Connect MCP URL; the code comes next. */
-  | { readonly address: string };
+  | { readonly address: string }
+  /** A plain http address with no code, such as the MCP URL of a computer with T3 Connect off. */
+  | { readonly plainAddress: string };
+
+/** Where a pasted value was headed: an MCP URL to ask first, or a code by one of the routes. */
+type Via = "mcp" | Extract<PairingInput, { readonly route: string }>["route"];
 
 const HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/iu;
 
-function readAddress(value: string) {
+function readAddress(value: string): PairingInput | null {
   try {
     const url = new URL(/^[a-z][a-z\d+.-]*:\/\//iu.test(value) ? value : `https://${value}`);
-    return url.protocol === "https:" && HOSTNAME.test(url.hostname) ? url.origin : null;
+    if (url.protocol === "http:") return { plainAddress: url.origin };
+    return url.protocol === "https:" && HOSTNAME.test(url.hostname)
+      ? { address: url.origin }
+      : null;
   } catch {
     return null;
   }
@@ -158,14 +176,11 @@ function readPairingInput(
   const trimmed = value.trim();
   if (/^[A-Za-z0-9]{8,32}$/u.test(trimmed)) {
     return input.address === null
-      ? { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, route: "this-computer" }
+      ? { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, route: "code" }
       : { host: input.address, pairingCode: trimmed, route: "address" };
   }
   const fields = parsePairingUrlFields(trimmed);
-  if (fields === null) {
-    const address = readAddress(trimmed);
-    return address === null ? null : { address };
-  }
+  if (fields === null) return readAddress(trimmed);
   const url = new URL(fields.host);
   if (url.protocol === "https:" || isLoopbackHostname(url.hostname)) {
     return { ...fields, route: "as-pasted" };
@@ -385,7 +400,7 @@ export function WrappedSetupPanel({
   const clip = adding ? ROUTE_CLIPS[route] : THIS_COMPUTER_CLIP;
   const gt = useGT();
   const pair = useAtomCommand(connectPairing, { reportFailure: false });
-  const reaches = useAtomCommand(reachesEnvironment, { reportFailure: false });
+  const describe = useAtomCommand(describeEnvironment, { reportFailure: false });
   const video = useRef<HTMLVideoElement>(null);
   const lastTime = useRef(0);
   const reduceMotion =
@@ -393,7 +408,11 @@ export function WrappedSetupPanel({
   const [progress, setProgress] = useState<Progress>({ step: 0, fill: 0, loop: 0 });
   const [playing, setPlaying] = useState(false);
   const [link, setLink] = useState("");
-  const [address, setAddress] = useState<string | null>(null);
+  /** The computer an MCP URL reached, which the next code is sent to. */
+  const [address, setAddress] = useState<{
+    readonly origin: string;
+    readonly label: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -589,72 +608,171 @@ export function WrappedSetupPanel({
     else element.pause();
   };
 
-  const alreadyAddedError = (label: string) =>
-    gt`That link is for ${{ label }}, which is already added. Make the link in T3 Code on the other computer itself.`;
+  // Every message names the computer it is about and ends with what to do there.
+  const unreadableError = () =>
+    address !== null
+      ? gt`That isn't a code. On ${{ label: address.label }}, click Create link › Read only › Create link, then Copy code, and paste it here.`
+      : !adding
+        ? gt`That isn't a T3 Code link or code. In T3 Code, open Settings › Sharing & access, make a new link and click Copy link.`
+        : route === "connect"
+          ? gt`That isn't an MCP URL. On the other computer, open Settings › Sharing & access and click Copy next to MCP URL.`
+          : gt`That isn't a link. On the other computer, open Settings › Sharing & access, make a new link and click Copy link.`;
 
-  // A machine answers as itself at every address, so a link made on one already added (often from
-  // its Settings while another machine is selected there) is caught before its code is spent.
-  const findAlreadyAdded = async (host: string) => {
-    if (connected === undefined) return undefined;
-    const labels = await Promise.all(
-      [...connected].map(async ([environmentId, label]) => {
-        const result = await reaches({ host, environmentId });
-        return result._tag === "Success" && result.value ? label : undefined;
-      }),
-    );
-    return labels.find((label) => label !== undefined);
+  const plainAddressError = () =>
+    !adding
+      ? gt`That address has no code in it. In T3 Code, make a new link and click Copy link.`
+      : route === "connect"
+        ? gt`That MCP URL only works on its own computer, because T3 Connect is off there. Turn on T3 Connect on the other computer, then copy its MCP URL again.`
+        : gt`That address has no code in it. On the other computer, make a new link and click Copy link.`;
+
+  const bareCodeError = (thisComputerAdded: boolean) =>
+    route === "connect"
+      ? thisComputerAdded
+        ? gt`A code on its own reaches only this computer, which is already added. Paste the other computer's MCP URL first, then its code.`
+        : gt`A code on its own reaches only this computer. Paste the other computer's MCP URL first, then its code.`
+      : thisComputerAdded
+        ? gt`A code on its own reaches only this computer, which is already added. On the other computer, click Copy link instead and paste that.`
+        : gt`A code on its own reaches only this computer. On the other computer, click Copy link instead and paste that.`;
+
+  // Settings makes links and shows the MCP URL for whichever machine it is showing, which may not
+  // be the one it runs on.
+  const alreadyAddedError = (label: string, via: Via) =>
+    via === "mcp"
+      ? gt`That MCP URL is for ${{ label }}, which is already added. On the other computer, make sure Sharing & access is showing that computer, not ${{ label }}, then copy its MCP URL.`
+      : gt`That link is for ${{ label }}, which is already added. On the other computer, make sure Sharing & access is showing that computer, not ${{ label }}, then make the link.`;
+
+  const problemError = async (
+    problem: PairingProblem,
+    at: {
+      readonly via: Via;
+      readonly host: string;
+      /** The computer's own name, once it has answered. */
+      readonly label: string | null;
+      readonly detail?: string;
+    },
+  ) => {
+    const host = new URL(at.host).host;
+    const name = at.label ?? host;
+    const here =
+      at.via === "code" ||
+      at.via === "this-computer" ||
+      addressRoute(at.host) === "this-computer";
+    switch (problem) {
+      case "unreachable":
+        if (at.via === "local") {
+          return (await networkAccessBlocked("local-network"))
+            ? gt`Chrome blocked this page from your local network, so it couldn't reach ${{ host }}. Allow local network access in the site settings next to the address bar, then try again.`
+            : gt`Couldn't reach ${{ host }} on your local network. Check that both computers are on the same network, open this page in Chrome and allow local network access when it asks. Or use T3 Connect or Tailscale.`;
+        }
+        if (here) {
+          if (await networkAccessBlocked("loopback-network")) {
+            return gt`Your browser blocked this page from reaching T3 Code on this computer. Allow it in the site settings next to the address bar, then try again.`;
+          }
+          return at.via === "code"
+            ? gt`Couldn't reach T3 Code on this computer. Make sure it's open, then try again. If it is, paste the whole link from Copy link instead of the code.`
+            : gt`Couldn't reach T3 Code on this computer at ${{ host }}. Make sure it's open, then try again.`;
+        }
+        switch (addressRoute(at.host)) {
+          case "connect":
+            return gt`Couldn't reach that computer through T3 Connect. Make sure T3 Code is open there with T3 Connect on, then try again.`;
+          case "tailscale":
+            return gt`Couldn't reach ${{ host }} over Tailscale. Make sure T3 Code is open there and Tailscale is on for both computers, then try again.`;
+          default:
+            return at.via === "mcp"
+              ? gt`Couldn't reach ${{ host }}. Check that you copied the MCP URL from T3 Code, and that T3 Code is open on that computer.`
+              : gt`Couldn't reach ${{ host }}. Check that you copied the link from T3 Code, and that T3 Code is open on that computer.`;
+        }
+      case "update-there":
+        return here
+          ? gt`T3 Code on this computer is too old for this page. Update it, then try again.`
+          : gt`T3 Code on ${{ name }} is too old for this page. Update it there, then try again.`;
+      case "update-page":
+        return gt`T3 Code on ${{ name }} is newer than this page can read yet. Reload the page, and if this stays, check back soon.`;
+      case "code-refused":
+        return at.via === "address"
+          ? gt`${{ name }} didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. On ${{ name }}, make a new link and paste its code right away.`
+          : at.via === "code"
+            ? gt`T3 Code on this computer didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. Make a new link in T3 Code here and paste it right away.`
+            : here
+              ? gt`T3 Code on this computer didn't accept that link. A link works once and for 5 minutes. Make a new one and paste it right away.`
+              : gt`${{ name }} didn't accept that link. A link works once and for 5 minutes. On ${{ name }}, make a new one and paste it right away.`;
+      case "clock":
+        return gt`This computer's clock and ${{ name }}'s don't match, so ${{ name }} turned the connection down. Turn on automatic date and time on both, then try again.`;
+      case "no-read-access":
+        return gt`That link from ${{ name }} doesn't let this page read anything. On ${{ name }}, make a new link with Read only and paste it.`;
+      case "saved-elsewhere":
+        return gt`${{ name }} is already saved in this browser through another address. Remove it with the × next to its name, then paste this again.`;
+      case "host-error":
+        return gt`T3 Code on ${{ name }} ran into an error. Make a new link there and try again. If it keeps happening, restart T3 Code there.`;
+      case "unknown":
+        return gt`Couldn't connect to ${{ name }}: ${{ detail: at.detail ?? "" }} Make a new link there and try again.`;
+    }
+  };
+
+  /** Reads the field and acts on it, returning what to say if that failed. */
+  const connect = async (input: Exclude<PairingInput, { readonly plainAddress: string }>) => {
+    const via: Via = "address" in input ? "mcp" : input.route;
+    const host = "address" in input ? input.address : input.host;
+    const bareCode = adding && via === "code";
+    await awaitNetworkPermission(host);
+    // Asked first, so a wrong address or a computer already added is named before a code is spent.
+    const described = await describe({ host });
+    if (described._tag === "Failure") {
+      if (isAtomCommandInterrupted(described)) return null;
+      if (bareCode) return bareCodeError(false);
+      return problemError("unreachable", { via, host, label: null });
+    }
+    const { environmentId, label, orchestrationProtocolVersion } = described.value;
+    if (connected?.has(environmentId)) {
+      return bareCode ? bareCodeError(true) : alreadyAddedError(label, via);
+    }
+    const outdated = versionProblem(orchestrationProtocolVersion);
+    if (outdated !== null) return problemError(outdated, { via, host, label });
+    if ("address" in input) {
+      setAddress({ origin: input.address, label });
+      setLink("");
+      field.current?.focus({ preventScroll: true });
+      return null;
+    }
+    const result = await pair({
+      host: input.host,
+      pairingCode: input.pairingCode,
+      scopes: WRAPPED_SCOPES,
+    });
+    if (result._tag === "Success") {
+      // The same machine keeps its one identity over every link, so pairing it again adds nothing.
+      const addedLabel = connected?.get(result.value);
+      if (addedLabel !== undefined) return alreadyAddedError(addedLabel, via);
+      onPaired?.(result.value);
+      return null;
+    }
+    if (isAtomCommandInterrupted(result)) return null;
+    if (bareCode) return bareCodeError(false);
+    const cause = squashAtomCommandFailure(result);
+    return problemError(pairingProblem(cause), {
+      via,
+      host,
+      label,
+      detail: cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : "",
+    });
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const input = readPairingInput(link, { adding, address });
-    if (input === null) {
-      setError(gt`That doesn't look like a pairing code or link.`);
+    const input = readPairingInput(link, { adding, address: address?.origin ?? null });
+    if (input === null || ("plainAddress" in input && address !== null)) {
+      setError(unreadableError());
+      return;
+    }
+    if ("plainAddress" in input) {
+      setError(plainAddressError());
       return;
     }
     setBusy(true);
     setError(null);
-    if ("address" in input) {
-      const label = await findAlreadyAdded(input.address);
-      setBusy(false);
-      if (label !== undefined) {
-        setError(alreadyAddedError(label));
-        return;
-      }
-      setAddress(input.address);
-      setLink("");
-      field.current?.focus({ preventScroll: true });
-      return;
-    }
-    const { route: via, ...pairing } = input;
-    await awaitNetworkPermission(pairing.host);
-    // A bare code goes to this computer whatever made it, so its own failure message covers it.
-    const label = via === "this-computer" ? undefined : await findAlreadyAdded(pairing.host);
-    if (label !== undefined) {
-      setBusy(false);
-      setError(alreadyAddedError(label));
-      return;
-    }
-    const result = await pair({ ...pairing, scopes: WRAPPED_SCOPES });
+    const failure = await connect(input);
     setBusy(false);
-    if (result._tag === "Success") {
-      // The same machine keeps its one identity over every link, so pairing it again adds nothing.
-      const label = connected?.get(result.value);
-      if (label === undefined) onPaired?.(result.value);
-      else setError(alreadyAddedError(label));
-    }
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const cause = squashAtomCommandFailure(result);
-      setError(
-        via === "local"
-          ? gt`Couldn't reach it on your local network. Open this page in Chrome and allow access to your local network when it asks, or use T3 Connect or Tailscale.`
-          : adding && via === "this-computer"
-            ? gt`Couldn't connect. A code on its own only reaches this computer. Paste the other computer's link, or its MCP URL first.`
-            : cause instanceof Error
-              ? (thrownErrorMessage(cause, m) ?? cause.message)
-              : gt`Couldn't connect to T3 Code on this computer.`,
-      );
-    }
+    setError(failure);
   };
 
   // The clip loads only once someone opens the steps, then stays for the next time.
@@ -936,12 +1054,13 @@ export function WrappedSetupPanel({
         </div>
       </div>
 
-      {/* Like helper text under a field, an error takes the note's place until the field changes. */}
+      {/* Like helper text under a field, an error takes the note's place until the field changes.
+          The sky is dark whatever the system theme, so the error keeps the dark theme's red. */}
       {open && error ? (
         <p
           role="alert"
           data-wrapped-glide="fade"
-          className="mt-3 px-0.5 text-xs leading-relaxed text-destructive-foreground"
+          className="mt-3 px-0.5 text-xs leading-relaxed text-red-400"
         >
           {error}
         </p>
@@ -950,11 +1069,11 @@ export function WrappedSetupPanel({
           {address !== null ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               <T>
-                Connecting through{" "}
+                Connecting to{" "}
                 <strong>
-                  <Var>{new URL(address).host}</Var>
+                  <Var>{address.label}</Var>
                 </strong>
-                . Now paste a code from that computer: Create link › Read only › Copy code.
+                . Now paste a code made there: Create link › Read only › Copy code.
               </T>{" "}
               <button
                 type="button"
