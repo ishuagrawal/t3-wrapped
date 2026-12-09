@@ -96,28 +96,30 @@ function readMask(context: CanvasRenderingContext2D) {
   const { data } = context.getImageData(0, 0, MASK, MASK);
   const back = backing(data);
   const alphas = Float32Array.from({ length: MASK * MASK }, (_, cell) => data[cell * 4 + 3]! / 255);
+  if (back === null) return alphas;
   // A tile's bevelled rim contrasts with its middle too; only marks well inside it count as art.
-  const rim = back === null ? null : blur(alphas, 6);
-  const cover = new Float32Array(MASK * MASK);
-  let total = 0;
-  for (let cell = 0; cell < cover.length; cell += 1) {
+  const rim = blur(alphas, 6);
+  const distance = Float32Array.from({ length: MASK * MASK }, (_, cell) => {
+    if (rim[cell]! < 0.97) return 0;
     const at = cell * 4;
-    const alpha = rim !== null && rim[cell]! < 0.97 ? 0 : alphas[cell]!;
-    // Gentle shading across the tile stays background; only marks that stand out become art.
-    const contrast =
-      back === null
-        ? 1
-        : (Math.hypot(data[at]! - back[0]!, data[at + 1]! - back[1]!, data[at + 2]! - back[2]!) -
-            40) /
-          80;
-    cover[cell] = alpha * Math.max(0, Math.min(1, contrast));
-    total += cover[cell]!;
-  }
+    return Math.hypot(data[at]! - back[0]!, data[at + 1]! - back[1]!, data[at + 2]! - back[2]!);
+  });
+  const peak = distance.reduce((max, value) => Math.max(max, value), 0);
+  const cover = (low: number, high: number) =>
+    Float32Array.from(
+      distance,
+      (value, cell) => alphas[cell]! * Math.max(0, Math.min(1, (value - low) / (high - low))),
+    );
+  const enough = (mask: Float32Array) =>
+    mask.reduce((sum, value) => sum + value, 0) >= mask.length * 0.02;
+  // When the boldest marks alone make a flat mark, they are the logo: a tile's gloss, texture or
+  // the grid behind a blueprint glyph stand out from its color too, but far less.
+  const bold = cover(Math.max(40, peak * 0.5), Math.max(120, peak * 0.8));
+  if (enough(bold) && !isPicture(bold)) return bold;
+  // A picture keeps every tone that stands out from its backing; gentle shading stays background.
+  const tones = cover(40, 120);
   // A plain tile with no artwork on it: use its silhouette.
-  if (total < cover.length * 0.02) {
-    cover.set(alphas);
-  }
-  return cover;
+  return enough(tones) ? tones : alphas;
 }
 
 async function rasterize(source: IconSource) {
@@ -180,6 +182,8 @@ const PIXEL = 3;
 /** Share of the tile's own dots, spaced the same everywhere. */
 const DOTS = 2 / 16;
 const DOT_INK = "rgb(0 0 0 / 0.1)";
+/** In a box smaller than this an icon is a few dots, a smudge rather than a mark, so it is left out. */
+const MIN_ICON = 18 * PIXEL;
 
 /**
  * How an icon's solid and half-tone parts are printed: each is a dither of two inks, kept low so
@@ -217,7 +221,7 @@ function isPicture(mask: Float32Array) {
  * Evenly spaced dots over the tile, with the project's icon filled in a dither that thickens toward
  * its lower right. Every pixel of the icon is inked, so thin lines stay whole.
  */
-function paintShade(canvas: HTMLCanvasElement, mask: Float32Array | null) {
+function paintShade(canvas: HTMLCanvasElement, art: Float32Array | null) {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const context = canvas.getContext("2d");
@@ -229,6 +233,7 @@ function paintShade(canvas: HTMLCanvasElement, mask: Float32Array | null) {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   const title = (parseFloat(getComputedStyle(canvas).getPropertyValue("--wt")) || 0) * rem;
   const box = Math.max(1, Math.min(Math.min(width, height) * 1.04, (height - title) * 1.18));
+  const mask = box >= MIN_ICON ? art : null;
   const left = width - box * 0.9;
   const top = height - box * 0.89;
   const picture = mask !== null && isPicture(mask);
