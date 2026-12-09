@@ -130,8 +130,8 @@ export interface WrappedThreadInput {
   readonly imported: boolean;
   /** The machine that sent this thread here: a delegation or a linked workflow step. */
   readonly sentFrom: string | null;
-  /** The machine this thread was handed off to and continues on. */
-  readonly handedOffTo: string | null;
+  /** Each time this thread moved to another machine, from the machine it left. */
+  readonly moves: readonly { readonly from: string; readonly to: string }[];
   readonly title: string;
   readonly items: number;
   readonly kind: "thread" | "subagent" | "fork" | "internal";
@@ -330,7 +330,7 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
     perDay.set(day, counts);
     items += thread.items;
     if (thread.sentFrom !== null) linkMachines(thread.sentFrom, thread.machineKey);
-    if (thread.handedOffTo !== null) linkMachines(thread.machineKey, thread.handedOffTo);
+    for (const { from, to } of thread.moves) linkMachines(from, to);
     // Every thread counts once, on the machine it ran on, whatever its kind.
     const machine = machines.get(thread.machineKey) ?? {
       key: thread.machineKey,
@@ -810,7 +810,10 @@ export function demoWrappedStats(year: number, titles: readonly string[] = []) {
           machineKey: machine,
           machineTitle: machine,
           sentFrom: machine === "devbox" && (index + n) % 6 === 0 ? "MacBook Pro" : null,
-          handedOffTo: machine === "MacBook Pro" && (index + n) % 17 === 0 ? "Mac mini" : null,
+          moves:
+            machine === "MacBook Pro" && (index + n) % 17 === 0
+              ? [{ from: machine, to: "Mac mini" }]
+              : [],
           fromPhone: (index * 11 + n * 41) % 97 < 17,
           imported: false,
           title: marathon
@@ -842,7 +845,7 @@ export function demoWrappedStats(year: number, titles: readonly string[] = []) {
               kind: "subagent",
               fromPhone: false,
               sentFrom: null,
-              handedOffTo: null,
+              moves: [],
               pullRequests: [],
             });
           }

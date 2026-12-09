@@ -148,7 +148,7 @@ describe("wrappedThreadInputs", () => {
       createdAt: "2026-03-01T10:00:00.000Z",
       updatedAt: "2026-03-02T12:00:00.000Z",
       items: 14,
-      handedOffTo: DESKTOP,
+      moves: [{ from: LAPTOP, to: DESKTOP }],
       imported: false,
       pullRequests: [{ key: pullRequest.url }],
     });
@@ -187,6 +187,38 @@ describe("wrappedThreadInputs", () => {
     );
     expect(threads).toHaveLength(1);
     expect(threads[0]).toMatchObject({ id: `${LAPTOP}:original`, items: 30 });
+  });
+
+  it("links both legs of a thread moved away and back", () => {
+    const threads = wrappedThreadInputs(
+      [
+        machine(LAPTOP, [
+          thread("original", { handoff: departed(DESKTOP, "thread:import:away") }),
+          movedCopy("thread:import:back", {
+            createdAt: DateTime.makeUnsafe("2026-03-03T09:00:00Z"),
+          }),
+        ]),
+        machine(DESKTOP, [
+          thread("desktop-own"),
+          movedCopy("thread:import:away", { handoff: departed(LAPTOP, "thread:import:back") }),
+        ]),
+      ],
+      [],
+    );
+
+    const stats = wrappedStats(NO_USAGE, threads, 2026);
+    expect(stats.threads).toBe(2);
+    expect(stats.machines.map(({ key, threads }) => [key, threads])).toEqual([
+      [LAPTOP, 1],
+      [DESKTOP, 1],
+    ]);
+    expect(stats.machineLinks).toEqual(
+      expect.arrayContaining([
+        { from: LAPTOP, to: DESKTOP, threads: 1 },
+        { from: DESKTOP, to: LAPTOP, threads: 1 },
+      ]),
+    );
+    expect(stats.machineLinks).toHaveLength(2);
   });
 
   it("counts a thread two machines both hold once, as the copy updated last", () => {

@@ -166,6 +166,13 @@ export function wrappedThreadInputs(
         }
       }
     }
+    // Every leg, from the copy that made it; copies from one database share a handoff id.
+    const moves = new Map<string, { from: string; to: string }>();
+    for (const copy of copies) {
+      const handoff = copy.thread.handoff;
+      if (handoff?.state !== "departed") continue;
+      moves.set(handoff.handoffId, { from: copy.machine.environmentId, to: handoff.environmentId });
+    }
     const project = projectOfThread(environmentId, thread.projectId);
     return {
       id: key,
@@ -198,7 +205,7 @@ export function wrappedThreadInputs(
         (thread.workflowRun !== undefined && thread.workflowRun.environmentId !== environmentId
           ? thread.workflowRun.environmentId
           : null),
-      handedOffTo: thread.handoff?.state === "departed" ? thread.handoff.environmentId : null,
+      moves: [...moves.values()],
       title: thread.title,
       items: Math.max(...copies.map((copy) => copy.thread.itemCount)),
       model: thread.modelSelection.model,
