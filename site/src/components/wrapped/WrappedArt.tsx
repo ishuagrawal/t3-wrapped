@@ -1,7 +1,16 @@
 import type { ComponentProps } from "react";
 
 import { cn } from "../../lib/utils";
-import { BAYER, ditherPixels, mix, noise2, packRgba, smooth } from "./wrappedDither";
+import {
+  BAYER,
+  ditherPixels,
+  mix,
+  noise2,
+  packRgba,
+  scaled,
+  smooth,
+  type DitherArt,
+} from "./wrappedDither";
 import { Dither } from "./WrappedParts";
 import type { WrappedStats } from "./wrappedStats";
 
@@ -571,7 +580,14 @@ export const personaSurface = (kind: Persona, inks: PersonaInks, res: number) =>
  * The nebula catching the light of a newly revealed badge: a billowing, uneven glow that thins
  * into the sky, with stars crowding in toward it.
  */
-export const personaGlow = (inks: PersonaInks, res = 320) =>
+/** A badge's emblem as a picture `res` dots across at its design size. */
+export const personaArt = (kind: Persona, inks: PersonaInks, res: number): DitherArt => ({
+  width: res,
+  height: res,
+  draw: (scale) => personaSurface(kind, inks, scaled(res, scale)),
+});
+
+const personaGlowSurface = (inks: PersonaInks, res: number) =>
   ditherPixels(`persona:glow:${res}:${Object.values(inks).join(":")}`, res, res, (pixels) => {
     const ink = packInks(inks);
     const c = res / 2;
@@ -602,6 +618,12 @@ export const personaGlow = (inks: PersonaInks, res = 320) =>
     }
   });
 
+export const personaGlow = (inks: PersonaInks): DitherArt => ({
+  width: 320,
+  height: 320,
+  draw: (scale) => personaGlowSurface(inks, scaled(320, scale)),
+});
+
 /** A role's badge: its emblem over the shared window onto space, free to break past the edge. */
 export function PersonaArt({
   kind,
@@ -618,7 +640,7 @@ export function PersonaArt({
   return (
     <Dither
       {...props}
-      src={personaSurface(kind, inks, res)}
+      src={personaArt(kind, inks, res)}
       className={cn("aspect-square", className)}
     />
   );

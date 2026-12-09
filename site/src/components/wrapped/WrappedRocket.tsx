@@ -1,6 +1,16 @@
 import { cn } from "../../lib/utils";
 import { Dither, StatPill, vars } from "./WrappedParts";
-import { BAYER, ditherPixels, mix, noise2, packRgba, smooth } from "./wrappedDither";
+import {
+  BAYER,
+  ditherPixels,
+  mix,
+  noise2,
+  packRgba,
+  scaled,
+  scaledKey,
+  smooth,
+  type DitherArt,
+} from "./wrappedDither";
 import type { WrappedStats } from "./wrappedStats";
 
 /** One stage of the rocket: one kind of token, as providers bill it. */
@@ -143,33 +153,34 @@ type Placed = ReturnType<typeof stackStages>["placed"];
  * Paints the upright rocket body directly into a 32-bit pixel buffer, strictly within its tight
  * bounding box so empty sky pixels cost nothing.
  */
-function paintRocketBody(pixels: Uint32Array, placed: Placed, night: string) {
-  const half = PAD.half;
-  const base = PAD.base;
-  const peak = PAD.peak;
-  const nose = PAD.nose;
-  const axis = CANVAS.axis;
+function paintRocketBody(pixels: Uint32Array, size: number, placed: Placed, night: string) {
+  const unit = size / CANVAS.w;
+  const half = PAD.half * unit;
+  const base = PAD.base * unit;
+  const peak = PAD.peak * unit;
+  const nose = PAD.nose * unit;
+  const axis = CANVAS.axis * unit;
   const bell = half * 0.58;
   const nightColor = packRgba(night);
   const noseLight = packRgba("#e9e6f2");
   const noseDark = packRgba("#4a4658");
   const bellColor = packRgba(mix(night, "#ffffff", 0.15));
   const stageColors = placed.map((entry) => ({
-    top: entry.top,
-    bottom: entry.bottom,
+    top: entry.top * unit,
+    bottom: entry.bottom * unit,
     light: packRgba(entry.tint),
     dark: packRgba(mix(entry.tint, night, 0.4)),
   }));
 
-  const x0 = Math.max(0, Math.floor(axis - half - 4));
-  const x1 = Math.min(CANVAS.w, Math.ceil(axis + half + 5));
+  const x0 = Math.max(0, Math.floor(axis - half - 4 * unit));
+  const x1 = Math.min(size, Math.ceil(axis + half + 5 * unit));
   const y0 = Math.max(0, Math.floor(peak - nose));
-  const y1 = Math.min(CANVAS.h, Math.ceil(base + 7));
+  const y1 = Math.min(size, Math.ceil(base + 7 * unit));
   const invSpan = 1 / (half * 2);
 
   for (let y = y0; y < y1; y += 1) {
     const bRow = (y & 7) << 3;
-    const pRow = y * CANVAS.w;
+    const pRow = y * size;
     // Nose cone
     if (y < peak) {
       const rise = peak - y;
@@ -188,7 +199,7 @@ function paintRocketBody(pixels: Uint32Array, placed: Placed, night: string) {
     }
     // Engine bells
     if (y > base) {
-      if (y <= base + 6) {
+      if (y <= base + 6 * unit) {
         const flare = (y - base) * 0.6;
         const limit = half * 0.17 + flare;
         for (let x = x0; x < x1; x += 1) {
@@ -248,6 +259,140 @@ function padRocket(stages: readonly RocketStage[]) {
 }
 
 /**
+ * The pad, tower and rocket, `size` dots across. Glows are read at the design point under each
+ * dot; the tower's frame, lattice, lit floors and arms, and the rocket's seams, are laid on the dot
+ * grid from the scaled chart, so their one-dot lines stay one dot.
+ */
+function drawPad(
+  pixels: Uint32Array,
+  size: number,
+  {
+    floors,
+    base,
+    perUnit,
+    night,
+    rim,
+    hull,
+  }: {
+    floors: readonly number[];
+    base: number;
+    perUnit: number;
+    night: string;
+    rim: string;
+    hull: Placed;
+  },
+) {
+  const unit = size / CANVAS.w;
+  const design = (value: number) => (value + 0.5) / unit - 0.5;
+  const dot = (value: number) => Math.round((value + 0.5) * unit - 0.5);
+  const floorYs = new Set(floors.map((amount) => dot(Math.round(base - amount * perUnit))));
+  const towerTop = dot(PAD.peak - PAD.nose - 6);
+  const towerLeft = dot(TOWER.left);
+  const towerRight = dot(TOWER.right);
+  const towerGround = dot(PAD.ground);
+  const lattice = Math.max(4, Math.round(16 * unit));
+  const armYs = new Set([dot(PAD.peak + 4), dot(PAD.peak - 8)]);
+  const armTo = CANVAS.axis - PAD.half;
+  const cFloor = packRgba("#ffe7c2");
+  const cTowerLight = packRgba(mix(night, "#ffffff", 0.55));
+  const cTowerDark = packRgba(mix(night, "#ffffff", 0.22));
+  const cArm = packRgba(mix(night, "#ffffff", 0.3));
+  const cSteam = packRgba(mix("#ffe2c4", night, 0.35));
+  const cGroundRim = packRgba(mix(night, rim, 0.55));
+  const cGround = packRgba(night);
+  const cHorizon = packRgba(mix(rim, night, 0.35));
+  const cGlow = packRgba(mix("#ffcf9a", night, 0.6));
+  const glowR2 = 120 * 120;
+  const invGlowR = 1 / 120;
+  const towerSpan = towerRight - towerLeft;
+
+  // The flat ground thins out toward both sides, densest under the pad, so it dissolves into the
+  // sky instead of stopping where the picture does (on narrow slides that is mid-slide).
+  const groundFade = Float32Array.from({ length: size }, (_, x) => {
+    const at = design(x);
+    return smooth(0, CANVAS.axis - PAD.half, at) ** 1.3 * smooth(CANVAS.w, CANVAS.axis + 50, at);
+  });
+
+  // 1. Background pad glow, horizon, ground, steam, swing arms, tower, and lit floors.
+  for (let y = 0; y < size; y += 1) {
+    const yd = design(y);
+    const bRow = (y & 7) << 3;
+    const pRow = y * size;
+    const dyGlow = yd - PAD.ground;
+    const dyGlow2 = dyGlow * dyGlow;
+    const isFloorY = floorYs.has(y);
+    const inTowerY = y >= towerTop && y <= towerGround;
+    const cell = inTowerY ? ((y - towerTop) % lattice) / lattice : 0;
+    const isArmY = armYs.has(y);
+    const dySteam = (yd - PAD.ground) / 1.2;
+    const dySteam2 = dySteam * dySteam;
+    const nearSteamY = dySteam2 < 18 * 18;
+
+    for (let x = 0; x < size; x += 1) {
+      const xd = design(x);
+      const th = BAYER[bRow | (x & 7)]!;
+      const pIdx = pRow + x;
+      const aboveGround = PAD.ground - yd;
+      const fade = groundFade[x]!;
+
+      if (isFloorY && x >= dot(TOWER.left - 3) && x <= towerRight) {
+        pixels[pIdx] = cFloor;
+        continue;
+      }
+      if (inTowerY && x >= towerLeft && x <= towerRight) {
+        if (x === towerLeft || x === towerRight) {
+          pixels[pIdx] = cTowerLight;
+          continue;
+        }
+        const u = (x - towerLeft) / towerSpan;
+        if (Math.abs(u - cell) < 0.08 || Math.abs(1 - u - cell) < 0.08) {
+          pixels[pIdx] = 0.7 > th ? cTowerLight : cTowerDark;
+          continue;
+        }
+      }
+      if (isArmY && x > towerRight && xd < armTo) {
+        pixels[pIdx] = cArm;
+        continue;
+      }
+      if (nearSteamY) {
+        const dxS = (xd - CANVAS.axis) / 2.6;
+        const d2S = dxS * dxS + dySteam2;
+        if (d2S < 18 * 18) {
+          const dS = Math.sqrt(d2S) / 18;
+          if (0.75 * (1 - dS) ** 1.3 * (0.6 + 0.4 * noise2(xd * 0.2, yd * 0.25)) > th) {
+            pixels[pIdx] = cSteam;
+            continue;
+          }
+        }
+      }
+      if (aboveGround <= 0 && fade > th) {
+        pixels[pIdx] = aboveGround > -1.3 ? cGroundRim : cGround;
+        continue;
+      }
+      if (
+        aboveGround >= 0 &&
+        aboveGround <= 14 &&
+        0.5 * (1 - aboveGround / 14) ** 1.7 * fade > th
+      ) {
+        pixels[pIdx] = cHorizon;
+        continue;
+      }
+      const dxGlow = xd - CANVAS.axis;
+      const d2G = dxGlow * dxGlow + dyGlow2;
+      if (d2G < glowR2) {
+        const dist = Math.sqrt(d2G) * invGlowR;
+        if (0.35 * (1 - dist) ** 1.7 > th) {
+          pixels[pIdx] = cGlow;
+        }
+      }
+    }
+  }
+
+  // 2. Rocket sits on top of the pad & tower.
+  paintRocketBody(pixels, size, hull, PAD_NIGHT);
+}
+
+/**
  * A rocket on the pad at night: each stage is one kind of token, so the stack is the whole
  * amount. The launch tower beside it is the ruler, one lit floor per
  * `step`. The night and rim colors come from the chapter's sky.
@@ -272,105 +417,16 @@ export function RocketArt({
   const floors = Array.from({ length: Math.floor(total / step) }, (_, index) => (index + 1) * step);
   const key = `rocket:${night}:${placed.map((entry) => [entry.stage.key, entry.top.toFixed(1)].join("/")).join("|")}:${floors.length}`;
   const rocket = padRocket(stages);
-  const surface = ditherPixels(key, CANVAS.w, CANVAS.h, (pixels) => {
-    const floorYs = new Set(floors.map((amount) => Math.round(base - amount * perUnit)));
-    const towerTop = PAD.peak - PAD.nose - 6;
-    const cFloor = packRgba("#ffe7c2");
-    const cTowerLight = packRgba(mix(night, "#ffffff", 0.55));
-    const cTowerDark = packRgba(mix(night, "#ffffff", 0.22));
-    const cArm = packRgba(mix(night, "#ffffff", 0.3));
-    const cSteam = packRgba(mix("#ffe2c4", night, 0.35));
-    const cGroundRim = packRgba(mix(night, rim, 0.55));
-    const cGround = packRgba(night);
-    const cHorizon = packRgba(mix(rim, night, 0.35));
-    const cGlow = packRgba(mix("#ffcf9a", night, 0.6));
-    const glowR2 = 120 * 120;
-    const invGlowR = 1 / 120;
-    const towerSpan = TOWER.right - TOWER.left;
-
-    // The flat ground thins out toward both sides, densest under the pad, so it dissolves into the
-    // sky instead of stopping where the picture does (on narrow slides that is mid-slide).
-    const groundFade = Float32Array.from(
-      { length: CANVAS.w },
-      (_, x) => smooth(0, CANVAS.axis - PAD.half, x) ** 1.3 * smooth(CANVAS.w, CANVAS.axis + 50, x),
-    );
-
-    // 1. Background pad glow, horizon, ground, steam, swing arms, tower, and lit floors.
-    for (let y = 0; y < CANVAS.h; y += 1) {
-      const bRow = (y & 7) << 3;
-      const pRow = y * CANVAS.w;
-      const dyGlow = y - PAD.ground;
-      const dyGlow2 = dyGlow * dyGlow;
-      const isFloorY = floorYs.has(y);
-      const inTowerY = y >= towerTop && y <= PAD.ground;
-      const cell = inTowerY ? ((y - towerTop) % 16) / 16 : 0;
-      const isArmY = y === PAD.peak + 4 || y === PAD.peak - 8;
-      const dySteam = (y - PAD.ground) / 1.2;
-      const dySteam2 = dySteam * dySteam;
-      const nearSteamY = dySteam2 < 18 * 18;
-
-      for (let x = 0; x < CANVAS.w; x += 1) {
-        const th = BAYER[bRow | (x & 7)]!;
-        const pIdx = pRow + x;
-        const aboveGround = PAD.ground - y;
-        const fade = groundFade[x]!;
-
-        if (isFloorY && x >= TOWER.left - 3 && x <= TOWER.right) {
-          pixels[pIdx] = cFloor;
-          continue;
-        }
-        if (inTowerY && x >= TOWER.left && x <= TOWER.right) {
-          if (x === TOWER.left || x === TOWER.right) {
-            pixels[pIdx] = cTowerLight;
-            continue;
-          }
-          const u = (x - TOWER.left) / towerSpan;
-          if (Math.abs(u - cell) < 0.08 || Math.abs(1 - u - cell) < 0.08) {
-            pixels[pIdx] = 0.7 > th ? cTowerLight : cTowerDark;
-            continue;
-          }
-        }
-        if (isArmY && x > TOWER.right && x < CANVAS.axis - PAD.half) {
-          pixels[pIdx] = cArm;
-          continue;
-        }
-        if (nearSteamY) {
-          const dxS = (x - CANVAS.axis) / 2.6;
-          const d2S = dxS * dxS + dySteam2;
-          if (d2S < 18 * 18) {
-            const dS = Math.sqrt(d2S) / 18;
-            if (0.75 * (1 - dS) ** 1.3 * (0.6 + 0.4 * noise2(x * 0.2, y * 0.25)) > th) {
-              pixels[pIdx] = cSteam;
-              continue;
-            }
-          }
-        }
-        if (aboveGround <= 0 && fade > th) {
-          pixels[pIdx] = aboveGround > -1.3 ? cGroundRim : cGround;
-          continue;
-        }
-        if (
-          aboveGround >= 0 &&
-          aboveGround <= 14 &&
-          0.5 * (1 - aboveGround / 14) ** 1.7 * fade > th
-        ) {
-          pixels[pIdx] = cHorizon;
-          continue;
-        }
-        const dxGlow = x - CANVAS.axis;
-        const d2G = dxGlow * dxGlow + dyGlow2;
-        if (d2G < glowR2) {
-          const dist = Math.sqrt(d2G) * invGlowR;
-          if (0.35 * (1 - dist) ** 1.7 > th) {
-            pixels[pIdx] = cGlow;
-          }
-        }
-      }
-    }
-
-    // 2. Rocket sits on top of the pad & tower.
-    paintRocketBody(pixels, rocket.hull, PAD_NIGHT);
-  });
+  const art: DitherArt = {
+    width: CANVAS.w,
+    height: CANVAS.h,
+    draw: (scale) => {
+      const size = scaled(CANVAS.w, scale);
+      return ditherPixels(scaledKey(key, scale, size, size), size, size, (pixels) =>
+        drawPad(pixels, size, { floors, base, perUnit, night, rim, hull: rocket.hull }),
+      );
+    },
+  };
 
   return (
     <>
@@ -383,7 +439,7 @@ export function RocketArt({
         )}
       >
         <Dither
-          src={surface}
+          src={art}
           data-wrapped-in=""
           className="absolute inset-0"
           style={vars({ "--i": 1 })}

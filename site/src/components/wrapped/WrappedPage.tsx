@@ -82,33 +82,70 @@ function BackdropLayerCanvas({
   source: CanvasImageSource;
 }) {
   const draw = (canvas: HTMLCanvasElement | null) => {
-    if (!canvas) return;
+    // A closed ImageBitmap reads as 0×0; the canvas keeps what it last drew until its redraw.
+    if (!canvas || drawnSkies.get(canvas) === source || bitmapClosed(source)) return;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) return;
     context.clearRect(0, 0, width, height);
     context.drawImage(source, 0, 0);
+    drawnSkies.set(canvas, source);
   };
   return <canvas ref={draw} width={width} height={height} data-wrapped-layer={depth} />;
 }
 
+const drawnSkies = new WeakMap<HTMLCanvasElement, CanvasImageSource>();
+
+const bitmapClosed = (source: CanvasImageSource) =>
+  typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap && source.width === 0;
+
+/** How far a chapter had glided in when it was asked to leave, so it leaves from there. */
+interface Arrival {
+  /** The way it came in; its leftover offset lies on this side. */
+  readonly came: 1 | -1;
+  /** Eased progress of its entrance, read from its opacity: 1 once it has fully arrived. */
+  readonly stage: number;
+  readonly sky: number;
+}
+
+const ARRIVED: Arrival = { came: 1, stage: 1, sky: 1 };
+
 /**
  * The nebula behind a chapter; it drifts in as the chapter arrives and on past as it leaves.
  * Backdrops are generated off the main thread into ImageBitmaps and painted straight to canvases.
+ * Each dot spans a whole number of screen pixels: the canvas shows at its drawn size, not stretched
+ * to the stage. A sky still drawn for an older stage size is scaled up only as far as covering needs.
  */
 function Backdrop({
   bitmaps,
+  stage,
   motion,
   direction,
+  arrival = ARRIVED,
 }: {
   bitmaps: BackdropBitmaps | null;
+  stage: StageSize | null;
   motion: "enter" | "leave" | "static";
   direction: 1 | -1;
+  arrival?: Arrival;
 }) {
   if (!bitmaps) return null;
+  const grow = stage
+    ? Math.max(1, stage.width / bitmaps.size.width, stage.height / bitmaps.size.height)
+    : 1;
   return (
-    <span aria-hidden="true" data-wrapped-backdrop={motion} style={vars({ "--travel": direction })}>
+    <span
+      aria-hidden="true"
+      data-wrapped-backdrop={motion}
+      style={vars({
+        "--travel": direction,
+        "--came": arrival.came,
+        "--arrived": arrival.sky,
+        "--bw": `${bitmaps.width * bitmaps.px * grow}px`,
+        "--bh": `${bitmaps.height * bitmaps.px * grow}px`,
+      })}
+    >
       <BackdropLayerCanvas
         depth="veil"
         width={bitmaps.width}
@@ -234,6 +271,7 @@ interface LeavingTurn {
   readonly direction: 1 | -1;
   readonly tone: Tone;
   readonly story: Story;
+  readonly arrival: Arrival;
 }
 
 function WrappedStory({
@@ -301,9 +339,10 @@ function WrappedStory({
   // Flush immediately for the visible chapter or when the whole batch finishes (avoids 15 extra renders).
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- manages dedicated Web Worker lifecycle and GPU bitmap cleanup for Wrapped
   useEffect(() => {
-    const session = new WrappedBackdropSession((readyScene, readySizeKey, remainingInBatch) => {
+    const session = new WrappedBackdropSession((readyScene, remainingInBatch) => {
       if (readyScene === activeSceneRef.current || remainingInBatch === 0) {
-        setBackdrops(session.snapshot(readySizeKey));
+        setBackdrops(session.snapshot());
+        session.release();
       }
     });
     backdropSession.current = session;
@@ -321,7 +360,6 @@ function WrappedStory({
     if (!size) return;
     const session = backdropSession.current;
     if (!session) return;
-    const nextSizeKey = `${size.width}x${size.height}`;
     const orderedScenes = [sceneId, ...scenes.slice(index + 1), ...scenes.slice(0, index)];
     const items: BackdropItem[] = orderedScenes.map((scene) => ({
       scene,
@@ -335,10 +373,9 @@ function WrappedStory({
       });
     }
     session.schedule(size, items);
-    if (session.get({ scene: sceneId }, size)) {
-      setBackdrops((prev) =>
-        prev[`${sceneId}:${nextSizeKey}`] ? prev : session.snapshot(nextSizeKey),
-      );
+    if (session.get({ scene: sceneId })) {
+      setBackdrops(session.snapshot());
+      session.release();
     }
   }, [size, scenes, index, sceneId, setupCover]);
 
@@ -428,6 +465,11 @@ function WrappedStory({
     fromChapter: number,
     direction: 1 | -1,
   ) => {
+    // A chapter turned away while still gliding in leaves from where it got to, not from rest.
+    const stage = activeStage.current;
+    const sky = stage?.parentElement?.querySelector('[data-wrapped-backdrop="enter"] > canvas');
+    const opacity = (element: Element | null | undefined) =>
+      element ? Number(getComputedStyle(element).opacity) : 1;
     turnCounter.current += 1;
     setLeaving({
       id: turnCounter.current,
@@ -436,6 +478,7 @@ function WrappedStory({
       direction,
       tone: SCENE_TONE[fromScene],
       story: current,
+      arrival: { came: enterDirection, stage: opacity(stage), sky: opacity(sky) },
     });
     setEnterDirection(direction);
     setHasNavigated(true);
@@ -480,6 +523,7 @@ function WrappedStory({
       direction: 1,
       tone: SCENE_TONE.intro,
       story: live,
+      arrival: ARRIVED,
     });
     setEnterDirection(1);
     setHasNavigated(true);
@@ -593,13 +637,14 @@ function WrappedStory({
     </T>
   );
 
-  const activeBackdrop = sizeKey ? (backdrops[`${sceneId}:${sizeKey}`] ?? null) : null;
+  const activeBackdrop = backdrops[backdropKey({ scene: sceneId })] ?? null;
   const walkthroughBackdrop =
-    sizeKey && sceneId === "intro"
-      ? (backdrops[backdropKey({ scene: "intro", walkthrough: true }, sizeKey)] ?? null)
+    sceneId === "intro"
+      ? (backdrops[backdropKey({ scene: "intro", walkthrough: true })] ?? null)
       : null;
-  const leavingBackdrop =
-    leaving && sizeKey ? (backdrops[`${leaving.scene}:${sizeKey}`] ?? null) : null;
+  const leavingBackdrop = leaving
+    ? (backdrops[backdropKey({ scene: leaving.scene })] ?? null)
+    : null;
   const activeStageStyle: CSSProperties = {
     ...toneStyle(tone),
     ...vars({ "--travel": enterDirection }),
@@ -759,13 +804,16 @@ function WrappedStory({
                 <Backdrop
                   key={`backdrop-leave:${leaving.id}`}
                   bitmaps={leavingBackdrop}
+                  stage={size}
                   motion="leave"
                   direction={leaving.direction}
+                  arrival={leaving.arrival}
                 />
               ) : null}
               <Backdrop
                 key={`backdrop:${sceneId}`}
                 bitmaps={activeBackdrop}
+                stage={size}
                 motion={hasNavigated ? "enter" : "static"}
                 direction={enterDirection}
               />
@@ -774,7 +822,12 @@ function WrappedStory({
                   aria-hidden="true"
                   data-wrapped-walkthrough-sky={walkthroughOpen ? "shown" : "hidden"}
                 >
-                  <Backdrop bitmaps={walkthroughBackdrop} motion="static" direction={1} />
+                  <Backdrop
+                    bitmaps={walkthroughBackdrop}
+                    stage={size}
+                    motion="static"
+                    direction={1}
+                  />
                 </span>
               ) : null}
               <span
@@ -792,7 +845,11 @@ function WrappedStory({
                   data-wrapped-tone={leaving.tone}
                   style={{
                     ...toneStyle(leaving.tone),
-                    ...vars({ "--travel": leaving.direction }),
+                    ...vars({
+                      "--travel": leaving.direction,
+                      "--came": leaving.arrival.came,
+                      "--arrived": leaving.arrival.stage,
+                    }),
                   }}
                   onAnimationEnd={(event) => {
                     if (event.target === event.currentTarget) {

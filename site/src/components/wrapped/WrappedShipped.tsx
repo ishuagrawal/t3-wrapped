@@ -15,7 +15,15 @@ import {
   StatPill,
   vars,
 } from "./WrappedParts";
-import { dither, noise2, smooth, type DitherLayer } from "./wrappedDither";
+import {
+  dither,
+  noise2,
+  scaled,
+  scaledKey,
+  smooth,
+  type DitherArt,
+  type DitherLayer,
+} from "./wrappedDither";
 import type { WrappedStats } from "./wrappedStats";
 import { TONES } from "./wrappedTones";
 
@@ -115,8 +123,8 @@ function showerArt(shipped: Shipped) {
     .slice(0, FIREBALLS)
     .toSorted((a, b) => a.at - b.at);
   const placed = placeFireballs(fiery, glowHeight);
-  const heads = new Uint8Array(W * H);
-  const trails = new Float32Array(W * H);
+  const streaks: { x: number; y: number; ux: number; uy: number; tail: number; kind: number }[] =
+    [];
   const fireballs: Fireball[] = [];
 
   landings.forEach((landing, index) => {
@@ -132,17 +140,14 @@ function showerArt(shipped: Shipped) {
     const { x: hx, y: hy, ux, uy } = meteor(landing.at, spot.up, spot.fan, glowHeight);
     const size = 4 + 70 * Math.sqrt((landing.lines ?? largest * 0.06) / largest);
     const tail = size * (fire >= 0 ? 1.9 : 1);
-    if (hx >= 0 && hx < W && hy >= 0 && hy < H) {
-      heads[Math.round(hy) * W + Math.round(hx)] =
-        fire >= 0 ? 3 : landing.lines !== null && landing.lines > largest * 0.4 ? 2 : 1;
-    }
-    for (let along = 0.5; along < tail; along += 0.5) {
-      const x = Math.round(hx - ux * along);
-      const y = Math.round(hy - uy * along);
-      if (x < 0 || x >= W || y < 0 || y >= H) break;
-      const at = y * W + x;
-      trails[at] = Math.max(trails[at]!, 0.95 * (1 - along / tail) ** 0.8);
-    }
+    streaks.push({
+      x: hx,
+      y: hy,
+      ux,
+      uy,
+      tail,
+      kind: fire >= 0 ? 3 : landing.lines !== null && landing.lines > largest * 0.4 ? 2 : 1,
+    });
     if (fire >= 0) {
       fireballs.push({
         x: hx,
@@ -216,21 +221,18 @@ function showerArt(shipped: Shipped) {
     },
   ];
   const key = `shipped:${shipped.landings.length}:${shipped.months.join(",")}:${largest}`;
-  const art = dither(key, W, H, [
-    { color: "#ffffff", field: (x, y) => (heads[y * W + x]! >= 2 ? 1 : null) },
-    { color: INK.head, field: (x, y) => (heads[y * W + x] === 1 ? 1 : null) },
-    {
-      color: INK.fire,
-      field: (x, y) => {
-        let value = 0;
-        for (const ball of fireballs) {
-          const distance = Math.hypot(x - ball.x, y - ball.y);
-          if (distance < 9) value = Math.max(value, (1 - distance / 9) ** 1.5);
-        }
-        return value || null;
-      },
+  const fire: DitherLayer = {
+    color: INK.fire,
+    field: (x, y) => {
+      let value = 0;
+      for (const ball of fireballs) {
+        const distance = Math.hypot(x - ball.x, y - ball.y);
+        if (distance < 9) value = Math.max(value, (1 - distance / 9) ** 1.5);
+      }
+      return value || null;
     },
-    { color: INK.trail, field: (x, y) => trails[y * W + x] || null },
+  };
+  const sky: DitherLayer[] = [
     ...haze,
     {
       color: INK.rim,
@@ -281,7 +283,46 @@ function showerArt(shipped: Shipped) {
           : null;
       },
     },
-  ]);
+  ];
+  // Heads and trails are laid in dots at the drawing's size, so each head stays one dot and each
+  // trail one dot wide; everything else is read at the design point under each dot.
+  const art: DitherArt = {
+    width: W,
+    height: H,
+    draw: (scale) => {
+      const w = scaled(W, scale);
+      const h = scaled(H, scale);
+      const dotsPer = w / W;
+      const onDot = (value: number) => (value + 0.5) * dotsPer - 0.5;
+      const heads = new Uint8Array(w * h);
+      const trails = new Float32Array(w * h);
+      for (const streak of streaks) {
+        const hx = onDot(streak.x);
+        const hy = onDot(streak.y);
+        if (streak.x >= 0 && streak.x < W && streak.y >= 0 && streak.y < H) {
+          heads[Math.round(hy) * w + Math.round(hx)] = streak.kind;
+        }
+        const tail = streak.tail * dotsPer;
+        for (let along = 0.5; along < tail; along += 0.5) {
+          const x = Math.round(hx - streak.ux * along);
+          const y = Math.round(hy - streak.uy * along);
+          if (x < 0 || x >= w || y < 0 || y >= h) break;
+          const at = y * w + x;
+          trails[at] = Math.max(trails[at]!, 0.95 * (1 - along / tail) ** 0.8);
+        }
+      }
+      const design = (value: number) => (value + 0.5) / dotsPer - 0.5;
+      const read = (layer: DitherLayer): DitherLayer =>
+        scale === 1 ? layer : { ...layer, field: (x, y) => layer.field(design(x), design(y)) };
+      return dither(scaledKey(key, scale, w, h), w, h, [
+        { color: "#ffffff", field: (x, y) => (heads[y * w + x]! >= 2 ? 1 : null) },
+        { color: INK.head, field: (x, y) => (heads[y * w + x] === 1 ? 1 : null) },
+        read(fire),
+        { color: INK.trail, field: (x, y) => trails[y * w + x] || null },
+        ...sky.map(read),
+      ]);
+    },
+  };
   return { art, fireballs };
 }
 

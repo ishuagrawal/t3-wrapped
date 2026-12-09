@@ -10,6 +10,8 @@ export interface BackdropBitmaps {
   readonly width: number;
   readonly height: number;
   readonly px: number;
+  /** The stage size it was drawn for; after a resize it stays up until its redraw arrives. */
+  readonly size: StageSize;
   readonly veil: CanvasImageSource;
   readonly bright: CanvasImageSource;
   readonly set: CanvasImageSource | null;
@@ -20,6 +22,14 @@ function closeSource(source: CanvasImageSource | null) {
     source.close();
   }
 }
+
+function closeBitmaps(entry: BackdropBitmaps) {
+  closeSource(entry.veil);
+  closeSource(entry.bright);
+  closeSource(entry.set);
+}
+
+const sizeKeyOf = (size: StageSize) => `${size.width}x${size.height}`;
 
 function canvasFromPixels(
   bytes: Uint8ClampedArray<ArrayBuffer>,
@@ -34,25 +44,31 @@ function canvasFromPixels(
   return canvas;
 }
 
-/** Where a drawn sky is kept: per chapter, per variant and per stage size. */
-export const backdropKey = (item: Omit<BackdropItem, "tone">, sizeKey: string) =>
-  `${item.scene}${item.walkthrough === true ? "+walkthrough" : ""}:${sizeKey}`;
+/** Where a drawn sky is kept: per chapter and variant, at the latest stage size drawn. */
+export const backdropKey = (item: Omit<BackdropItem, "tone">) =>
+  `${item.scene}${item.walkthrough === true ? "+walkthrough" : ""}`;
 
 /**
  * Session-scoped backdrop engine for Wrapped: renders all nebula layers off the main thread in a
  * dedicated Web Worker into hardware-ready ImageBitmaps, and releases every bitmap + terminates
  * the worker on dispose so nothing stays allocated after Wrapped closes.
+ *
+ * A sky drawn for an older stage size keeps showing until its redraw arrives, so a resize never
+ * blanks the nebula. A replaced bitmap is closed only by `release`, once the page has moved to a
+ * snapshot that no longer holds it.
  */
 export class WrappedBackdropSession {
   private worker: Worker | null = null;
   private generation = 0;
-  private currentSizeKey = "";
+  private currentSize: StageSize | null = null;
   private readonly ready = new Map<string, BackdropBitmaps>();
-  private readonly onReady: (scene: SceneId, sizeKey: string, remainingInBatch: number) => void;
+  private view: Readonly<Record<string, BackdropBitmaps>> | null = null;
+  private retired: BackdropBitmaps[] = [];
+  private readonly onReady: (scene: SceneId, remainingInBatch: number) => void;
   private remaining = 0;
   private disposed = false;
 
-  constructor(onReady: (scene: SceneId, sizeKey: string, remainingInBatch: number) => void) {
+  constructor(onReady: (scene: SceneId, remainingInBatch: number) => void) {
     this.onReady = onReady;
     if (typeof Worker !== "undefined" && typeof createImageBitmap === "function") {
       try {
@@ -61,29 +77,24 @@ export class WrappedBackdropSession {
         });
         worker.addEventListener("message", (event: MessageEvent<BackdropWorkerResponse>) => {
           const msg = event.data;
-          if (this.disposed || msg.generation !== this.generation) {
+          const size = this.currentSize;
+          if (this.disposed || msg.generation !== this.generation || !size) {
             msg.veil.close();
             msg.bright.close();
             msg.set?.close();
             return;
           }
-          const key = backdropKey(msg, this.currentSizeKey);
-          const prev = this.ready.get(key);
-          if (prev) {
-            closeSource(prev.veil);
-            closeSource(prev.bright);
-            closeSource(prev.set);
-          }
-          this.ready.set(key, {
+          this.keep(backdropKey(msg), {
             width: msg.width,
             height: msg.height,
             px: msg.px,
+            size,
             veil: msg.veil,
             bright: msg.bright,
             set: msg.set,
           });
           this.remaining = Math.max(0, this.remaining - 1);
-          this.onReady(msg.scene, this.currentSizeKey, this.remaining);
+          this.onReady(msg.scene, this.remaining);
         });
         this.worker = worker;
       } catch {
@@ -92,49 +103,43 @@ export class WrappedBackdropSession {
     }
   }
 
-  get(item: Omit<BackdropItem, "tone">, size: StageSize | null): BackdropBitmaps | null {
-    if (!size) return null;
-    return this.ready.get(backdropKey(item, `${size.width}x${size.height}`)) ?? null;
+  private keep(key: string, entry: BackdropBitmaps) {
+    const prev = this.ready.get(key);
+    if (prev) this.retired.push(prev);
+    this.ready.set(key, entry);
+    this.view = null;
   }
 
-  snapshot(sizeKey: string): Record<string, BackdropBitmaps> {
-    const suffix = `:${sizeKey}`;
-    const out: Record<string, BackdropBitmaps> = {};
-    for (const [key, value] of this.ready) {
-      if (key.endsWith(suffix)) out[key] = value;
-    }
-    return out;
+  get(item: Omit<BackdropItem, "tone">): BackdropBitmaps | null {
+    return this.ready.get(backdropKey(item)) ?? null;
+  }
+
+  /** Every sky drawn so far, keyed by `backdropKey`; the same object until another one arrives. */
+  snapshot(): Readonly<Record<string, BackdropBitmaps>> {
+    this.view ??= Object.fromEntries(this.ready);
+    return this.view;
+  }
+
+  /** Closes the bitmaps replaced since the last snapshot; call once the page holds that snapshot. */
+  release() {
+    for (const entry of this.retired.splice(0)) closeBitmaps(entry);
   }
 
   schedule(size: StageSize, orderedItems: readonly BackdropItem[]) {
     if (this.disposed) return;
-    const sizeKey = `${size.width}x${size.height}`;
-    if (sizeKey !== this.currentSizeKey) {
-      // Clear bitmaps from an obsolete window size immediately.
-      for (const entry of this.ready.values()) {
-        closeSource(entry.veil);
-        closeSource(entry.bright);
-        closeSource(entry.set);
-      }
-      this.ready.clear();
-      this.currentSizeKey = sizeKey;
+    const sizeKey = sizeKeyOf(size);
+    if (this.currentSize === null || sizeKeyOf(this.currentSize) !== sizeKey) {
+      this.currentSize = size;
       this.generation += 1;
-      if (this.worker) {
-        this.remaining = orderedItems.length;
-        const req: BackdropWorkerRequest = {
-          type: "queue",
-          generation: this.generation,
-          size,
-          items: orderedItems,
-        };
-        this.worker.postMessage(req, []);
-        return;
-      }
-    } else if (this.worker) {
-      // Chapters can change at one size (the story loads, a setup cover connects), so queue every
-      // sky still missing rather than only reordering what was queued before.
-      const missing = orderedItems.filter((item) => !this.ready.has(backdropKey(item, sizeKey)));
-      if (missing.length === 0) return;
+    }
+    // Chapters can change at one size (the story loads, a setup cover connects), so queue every
+    // sky not yet drawn at this size rather than only reordering what was queued before.
+    const missing = orderedItems.filter((item) => {
+      const drawn = this.ready.get(backdropKey(item));
+      return !drawn || sizeKeyOf(drawn.size) !== sizeKey;
+    });
+    if (missing.length === 0) return;
+    if (this.worker) {
       this.remaining = missing.length;
       const req: BackdropWorkerRequest = {
         type: "queue",
@@ -148,34 +153,33 @@ export class WrappedBackdropSession {
 
     // Fallback when Workers are unavailable (SSR / jsdom): render synchronously on demand.
     if (typeof document === "undefined") return;
-    const firstMissing = orderedItems.find((item) => !this.ready.has(backdropKey(item, sizeKey)));
-    if (!firstMissing) return;
+    const [first] = missing;
+    if (!first) return;
     const rendered = renderBackdropPixels(
-      firstMissing.scene,
-      firstMissing.tone,
+      first.scene,
+      first.tone,
       size,
-      firstMissing.walkthrough === true,
+      first.walkthrough === true,
     );
-    this.ready.set(backdropKey(firstMissing, sizeKey), {
+    this.keep(backdropKey(first), {
       width: rendered.width,
       height: rendered.height,
       px: rendered.px,
+      size,
       veil: canvasFromPixels(rendered.veil, rendered.width, rendered.height),
       bright: canvasFromPixels(rendered.bright, rendered.width, rendered.height),
       set: rendered.set ? canvasFromPixels(rendered.set, rendered.width, rendered.height) : null,
     });
-    this.onReady(firstMissing.scene, sizeKey, 0);
+    this.onReady(first.scene, 0);
   }
 
   dispose() {
     this.disposed = true;
     this.worker?.terminate();
     this.worker = null;
-    for (const entry of this.ready.values()) {
-      closeSource(entry.veil);
-      closeSource(entry.bright);
-      closeSource(entry.set);
-    }
+    this.release();
+    for (const entry of this.ready.values()) closeBitmaps(entry);
     this.ready.clear();
+    this.view = null;
   }
 }

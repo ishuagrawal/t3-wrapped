@@ -150,6 +150,67 @@ export function ditherPixels(
   return surface;
 }
 
+/**
+ * A picture that can be drawn at any number of dots. Shown at its design size, a picture's dots
+ * rarely cover a whole number of screen pixels, so they come out unevenly sized. `Dither` instead
+ * picks the nearest whole number of screen pixels per dot and asks for as many dots as keep the
+ * picture its laid-out size: `draw(scale)` renders about `scale` × the design size.
+ */
+export interface DitherArt {
+  readonly width: number;
+  readonly height: number;
+  readonly draw: (scale: number) => DitherSurface | null;
+}
+
+/** A design length at `scale`, in whole dots. */
+export const scaled = (length: number, scale: number) => Math.max(1, Math.round(length * scale));
+
+/** Even dots, for art whose middle must fall between four of them so it dithers symmetrically. */
+export const scaledEven = (length: number, scale: number) =>
+  Math.max(2, Math.round((length * scale) / 2) * 2);
+
+/** The cache key for one drawing of a picture; the design-size drawing keeps the plain key. */
+export const scaledKey = (key: string, scale: number, width: number, height: number) =>
+  scale === 1 ? key : `${key}@${width}x${height}`;
+
+/**
+ * How a picture fills a box `width` CSS pixels wide on a screen of `dpr`: whole screen pixels per
+ * dot (`dot`) and the scale to draw it at so it keeps the box's size.
+ */
+export function fitDots(art: Pick<DitherArt, "width">, width: number, dpr: number) {
+  const across = width * dpr;
+  const dot = Math.max(1, Math.round(across / art.width));
+  return { dot, scale: Math.round(across / dot) / art.width };
+}
+
+/**
+ * A picture made of dithered field layers in design pixels. Drawn at another scale, each layer is
+ * read at the design point under every dot, and the ordered pattern runs over the dots themselves.
+ */
+export function ditherArt(
+  key: string,
+  width: number,
+  height: number,
+  layers: readonly DitherLayer[],
+): DitherArt {
+  return {
+    width,
+    height,
+    draw: (scale) => {
+      if (scale === 1) return dither(key, width, height, layers);
+      const w = scaled(width, scale);
+      const h = scaled(height, scale);
+      const at = (value: number) => (value + 0.5) / scale - 0.5;
+      return dither(
+        scaledKey(key, scale, w, h),
+        w,
+        h,
+        layers.map((layer) => ({ ...layer, field: (x, y) => layer.field(at(x), at(y)) })),
+      );
+    },
+  };
+}
+
 type Box = readonly [x0: number, y0: number, x1: number, y1: number];
 
 /** A cached dithered canvas of the layers, first layer on top. Null when canvas is unavailable. */

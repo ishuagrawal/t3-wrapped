@@ -86,12 +86,19 @@
 }
 
 /*
- * The nebula overhangs the stage by more than it moves, so a gliding layer never shows an edge.
- * The overhang matches `OVERHANG_X` / `OVERHANG_Y` in wrappedScenery.ts.
+ * The nebula shows at its drawn size (`--bw` × `--bh`), a whole number of screen pixels per dot,
+ * centred on the stage frame. Stretched to the stage it would size dots unevenly and band the
+ * dither. Fixed against the frame (the shell contains paint), a chapter that scrolls passes over
+ * it instead of stretching it. It overhangs the stage by more than it moves
+ * (`OVERHANG_X` / `OVERHANG_Y` in wrappedScenery.ts), so a gliding layer never shows an edge.
  */
 [data-wrapped-backdrop] {
-  position: absolute;
-  inset: -8% -14%;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: var(--bw);
+  height: var(--bh);
+  margin: calc(var(--bh) / -2) 0 0 calc(var(--bw) / -2);
   pointer-events: none;
   contain: strict;
 }
@@ -165,8 +172,9 @@
   image-rendering: pixelated;
 }
 
-/* The frame stays dark around the sky. */
+/* The frame stays dark around the sky, and is what the nebula is fixed against. */
 [data-wrapped-shell] {
+  contain: paint;
   background-color: #0b0b0e;
 }
 
@@ -353,10 +361,11 @@
   }
 }
 
+/* A chapter cut off on its way in leaves from where it got to: `--arrived` of the way, from `--came`. */
 @keyframes wrapped-swipe-out {
   from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    opacity: var(--arrived, 1);
+    transform: translate3d(calc(var(--came, 0) * (1 - var(--arrived, 1)) * 16%), 0, 0);
   }
   to {
     opacity: 0;
@@ -508,8 +517,12 @@
 
 @keyframes wrapped-travel-out {
   from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    opacity: var(--arrived, 1);
+    transform: translate3d(
+      calc(var(--came, 0) * (1 - var(--arrived, 1)) * var(--depth, 1) * 6%),
+      0,
+      0
+    );
   }
   to {
     opacity: 0;

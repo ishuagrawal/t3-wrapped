@@ -163,7 +163,7 @@ export function SummaryScene({ stats, year, labels: { badge, summary } }: SceneP
                 {year}
               </span>
               <Dither
-                src={art.surface}
+                src={art.art}
                 className="absolute"
                 style={{
                   left: `${art.box.x}cqi`,

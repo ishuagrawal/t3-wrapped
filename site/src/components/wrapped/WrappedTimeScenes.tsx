@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { cn } from "../../lib/utils";
 import type { SceneProps } from "./wrappedLabels";
 import { Chip, Dither, Line, SceneFrame, SceneHeader, Stat, StatPill, vars } from "./WrappedParts";
-import { dither, sphere } from "./wrappedDither";
+import { ditherArt, sphere } from "./wrappedDither";
 
 const SKY = [
   [0, "#5a3bff"],
@@ -33,11 +33,11 @@ function sky(hour: number) {
 }
 
 const MOON = () =>
-  dither("moon", 120, 120, [
+  ditherArt("moon", 120, 120, [
     { color: "#f3efff", shadow: "#241b5c", field: sphere(60, 60, 58, 0.78, -0.35) },
   ]);
 const SUNBALL = () =>
-  dither("sunball", 120, 120, [
+  ditherArt("sunball", 120, 120, [
     { color: "#fff4b0", shadow: "#ff7a2f", field: sphere(60, 60, 58, -0.45, -0.7) },
   ]);
 

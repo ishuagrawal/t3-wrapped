@@ -4,6 +4,7 @@ import { CpuIcon } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
+  useState,
   type ComponentProps,
   type CSSProperties,
   type ReactNode,
@@ -13,7 +14,7 @@ import { cn } from "../../lib/utils";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderPackageIcon } from "../chat/ProviderPackageIcon";
 import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
-import type { DitherSurface } from "./wrappedDither";
+import { fitDots, type DitherArt, type DitherSurface } from "./wrappedDither";
 
 export const vars = (values: Record<`--${string}`, string | number>) => values as CSSProperties;
 
@@ -169,31 +170,103 @@ export function Chip({
 }
 
 /** A dithered picture from `wrappedDither`, drawn directly onto a canvas with hard pixel edges. */
+interface DitherBox {
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+}
+
+/**
+ * Measures a picture's box (its laid-out size, not its transforms) before paint and on every
+ * resize, and fits whole screen pixels per dot to it: `fit.scale` is the scale to draw the art at,
+ * and `canvasStyle` sizes and centres a canvas of `width` × `height` dots in the box.
+ */
+export function useDitherFit(art: Pick<DitherArt, "width"> | null) {
+  const holder = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<DitherBox | null>(null);
+  const fitted = art !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the laid-out box before paint, so the first frame already has the fitted drawing
+  useLayoutEffect(() => {
+    const element = holder.current;
+    if (!fitted || !element) return;
+    const read = (width: number, height: number) =>
+      setBox((current) =>
+        current?.width === width && current.height === height && current.dpr === devicePixelRatio
+          ? current
+          : { width, height, dpr: devicePixelRatio },
+      );
+    const computed = getComputedStyle(element);
+    read(Number.parseFloat(computed.width), Number.parseFloat(computed.height));
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) read(entry.contentRect.width, entry.contentRect.height);
+    });
+    // Device pixels change with the screen too, which the plain content box does not report.
+    try {
+      observer.observe(element, { box: "device-pixel-content-box" });
+    } catch {
+      observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [fitted]);
+  const fit = art && box && box.width > 0 ? fitDots(art, box.width, box.dpr) : null;
+  const canvasStyle = (width: number, height: number): CSSProperties | undefined => {
+    if (!fit || !box) return undefined;
+    const snap = (value: number) => Math.round(value * box.dpr) / box.dpr;
+    const cssWidth = (width * fit.dot) / box.dpr;
+    const cssHeight = (height * fit.dot) / box.dpr;
+    return {
+      position: "relative",
+      width: cssWidth,
+      height: cssHeight,
+      maxWidth: "none",
+      left: snap((box.width - cssWidth) / 2),
+      top: snap((box.height - cssHeight) / 2),
+    };
+  };
+  return { holder, scale: fit?.scale ?? null, canvasStyle };
+}
+
+/**
+ * A dithered picture. Given a `DitherArt`, it is drawn with a whole number of screen pixels per dot
+ * and as many dots as fill its box, so every dot is the same size and the picture keeps its size.
+ */
 export function Dither({
   src,
   className,
   style,
   ...props
-}: ComponentProps<"span"> & { src: DitherSurface | null }) {
+}: ComponentProps<"span"> & { src: DitherSurface | DitherArt | null }) {
+  const art = src !== null && "draw" in src ? src : null;
+  const plain = src !== null && !("draw" in src) ? src : null;
+  const { holder, scale, canvasStyle } = useDitherFit(art);
+  const surface = art ? (scale === null ? null : art.draw(scale)) : plain;
   const draw = (canvas: HTMLCanvasElement | null) => {
-    if (!canvas || !src) return;
-    if (canvas.width !== src.width) canvas.width = src.width;
-    if (canvas.height !== src.height) canvas.height = src.height;
+    if (!canvas || !surface) return;
+    if (canvas.width !== surface.width) canvas.width = surface.width;
+    if (canvas.height !== surface.height) canvas.height = surface.height;
     const context = canvas.getContext("2d");
     if (!context) return;
-    context.clearRect(0, 0, src.width, src.height);
-    context.drawImage(src.canvas, 0, 0);
+    context.clearRect(0, 0, surface.width, surface.height);
+    context.drawImage(surface.canvas, 0, 0);
   };
+  const size = art && surface ? canvasStyle(surface.width, surface.height) : undefined;
   return (
     <span
+      ref={holder}
       aria-hidden="true"
       data-wrapped-dither=""
       className={cn("block overflow-hidden", className)}
       style={style}
       {...props}
     >
-      {src ? (
-        <canvas ref={draw} width={src.width} height={src.height} className="block size-full" />
+      {surface ? (
+        <canvas
+          ref={draw}
+          width={surface.width}
+          height={surface.height}
+          className={size ? "block" : "block size-full"}
+          style={size}
+        />
       ) : null}
     </span>
   );

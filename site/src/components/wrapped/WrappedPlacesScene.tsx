@@ -12,9 +12,20 @@ import {
   Stat,
   StatPill,
   isOutgoing,
+  useDitherFit,
   vars,
 } from "./WrappedParts";
-import { BAYER, ditherPixels, mix, noise2, packRgba, smooth } from "./wrappedDither";
+import {
+  BAYER,
+  ditherPixels,
+  mix,
+  noise2,
+  packRgba,
+  scaled,
+  scaledKey,
+  smooth,
+  type DitherArt,
+} from "./wrappedDither";
 import type { WrappedStats } from "./wrappedStats";
 import { TONES } from "./wrappedTones";
 
@@ -49,7 +60,30 @@ interface Frame {
   readonly gap: number;
   /** A city light's side, in picture pixels: closer frames see bigger lights. */
   readonly light: number;
+  /** Dots across the picture; `ART` unless the frame is scaled to draw it at another size. */
+  readonly size?: number;
 }
+
+/** The frame for a picture drawn `size` dots across: every position and length scaled with it. */
+function scaleFrame(frame: Frame, size: number): Frame {
+  if (size === ART) return frame;
+  const unit = size / ART;
+  return {
+    ...frame,
+    key: `${frame.key}@${size}`,
+    size,
+    planet: { x: frame.planet.x * unit, y: frame.planet.y * unit, r: frame.planet.r * unit },
+    spots: frame.spots.map(([x, y]) => [x * unit, y * unit] as const),
+    gap: frame.gap * unit,
+    light: frame.light * unit,
+  };
+}
+
+const scalePoint = <P extends Point>(point: P, unit: number): P => ({
+  ...point,
+  x: point.x * unit,
+  y: point.y * unit,
+});
 
 const WIDE: Frame = {
   key: "wide",
@@ -154,7 +188,8 @@ function lattice(frame: Frame): readonly Dot[] {
     const ny = -Math.cos(polar);
     const x = planet.x + planet.r * nx;
     const y = planet.y + planet.r * ny;
-    if (x < 0 || y < 0 || x >= ART || y >= ART) continue;
+    const size = frame.size ?? ART;
+    if (x < 0 || y < 0 || x >= size || y >= size) continue;
     const lon = Math.atan2(nx, nz);
     const lat = Math.asin(ny);
     const landness =
@@ -298,15 +333,46 @@ function placeLabels(
  * the limb, and the glow each city casts. The city lights and the arcs sit on top in their own
  * layers, so they can come on in turn.
  */
-function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (readonly Point[])[]) {
+function planetArt(
+  frame: Frame,
+  cities: readonly City[],
+  lightsOf: readonly (readonly Point[])[],
+): DitherArt {
+  const key = `places-planet:${frame.key}:${JSON.stringify(cities)}`;
+  return {
+    width: ART,
+    height: ART,
+    draw: (scale) => {
+      const size = scaled(ART, scale);
+      return ditherPixels(scaledKey(key, scale, size, size), size, size, (pixels) =>
+        drawPlanet(pixels, size, frame, cities, lightsOf),
+      );
+    },
+  };
+}
+
+/**
+ * Lengths here are in design picture pixels and scale with the drawing (`unit` dots each); the
+ * frame, cities and lights are scaled to the drawing first.
+ */
+function drawPlanet(
+  pixels: Uint32Array,
+  size: number,
+  designFrame: Frame,
+  designCities: readonly City[],
+  designLights: readonly (readonly Point[])[],
+) {
+  const unit = size / ART;
+  const frame = scaleFrame(designFrame, size);
+  const cities = designCities.map((city) => scalePoint(city, unit));
+  const lightsOf = designLights.map((lights) => lights.map((light) => scalePoint(light, unit)));
   const { planet, sunAngle } = frame;
   const sun = {
     x: planet.x + planet.r * Math.cos(sunAngle),
     y: planet.y + planet.r * Math.sin(sunAngle),
   };
-  const key = `places-planet:${frame.key}:${JSON.stringify(cities)}`;
   const zoom = (frame.gap / 4.6) ** 2;
-  return ditherPixels(key, ART, ART, (pixels) => {
+  {
     const deep = packRgba(mix(SKY.bg, "#000000", 0.62));
     const rim = packRgba(mix(SKY.bg2, "#ffffff", 0.55));
     const rimGlow = packRgba(mix(SKY.bg2, SKY.bg, 0.15));
@@ -327,17 +393,17 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
     const at = (x: number, y: number) => {
       const px = Math.round(x);
       const py = Math.round(y);
-      return px >= 0 && py >= 0 && px < ART && py < ART ? py * ART + px : -1;
+      return px >= 0 && py >= 0 && px < size && py < size ? py * size + px : -1;
     };
     const put = (x: number, y: number, color: number) => {
       const index = at(x, y);
       if (index >= 0) pixels[index] = color;
     };
     // Sky light fades out before the picture's top and left edges, so its box never shows.
-    const edgeFade = (x: number, y: number) => smooth(0, 22, x) * smooth(0, 14, y);
+    const edgeFade = (x: number, y: number) => smooth(0, 22 * unit, x) * smooth(0, 14 * unit, y);
 
-    for (let y = 0; y < ART; y += 1) {
-      for (let x = 0; x < ART; x += 1) {
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
         const dx = x + 0.5 - planet.x;
         const dy = y + 0.5 - planet.y;
         const d = Math.hypot(dx, dy);
@@ -346,13 +412,13 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
         const t = threshold(x, y);
         let color = 0;
         if (d < planet.r) {
-          const depth = planet.r - d;
+          const depth = (planet.r - d) / unit;
           const glow = depth < 16 ? (1 - (depth - 1.3) / 14.7) ** 1.8 * (0.28 + 0.72 * sunNear) : 0;
           if (depth < 1.3) color = rim;
           else if (glow > t) color = glow > 0.55 + t * 0.45 ? rimBright : rimGlow;
           else color = deep;
         } else {
-          const h = d - planet.r;
+          const h = (d - planet.r) / unit;
           const fade = edgeFade(x, y);
           const thick = 6 + 11 * sunNear;
           const air = h < thick ? (1 - h / thick) ** 1.5 * (0.6 + 0.4 * sunNear) * fade : 0;
@@ -368,7 +434,7 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
           if (air > t) color = air > 0.5 + t * 0.5 ? airInner : airOuter;
           else if (curtain > t) color = aurora;
         }
-        if (color !== 0) pixels[y * ART + x] = color;
+        if (color !== 0) pixels[y * size + x] = color;
       }
     }
 
@@ -394,17 +460,19 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
         if (value <= threshold(x, y) * 0.7) continue;
         put(x, y, value > 0.55 ? groundLitBright : groundLit);
       }
-      for (let oy = -5; oy <= 5; oy += 1) {
-        for (let ox = -5; ox <= 5; ox += 1) {
+      const pool = Math.floor(5 * unit);
+      for (let oy = -pool; oy <= pool; oy += 1) {
+        for (let ox = -pool; ox <= pool; ox += 1) {
           const x = Math.round(city.x) + ox;
           const y = Math.round(city.y) + oy;
-          const value = 0.7 * (1 - Math.hypot(ox, oy) / 5.5) ** 1.5;
+          const value = 0.7 * (1 - Math.hypot(ox, oy) / unit / 5.5) ** 1.5;
           if (value > threshold(x, y)) put(x, y, groundLit);
         }
       }
-      const half = Math.floor(frame.light / 2);
-      for (let oy = 0; oy < frame.light; oy += 1) {
-        for (let ox = 0; ox < frame.light; ox += 1) {
+      const light = Math.max(1, Math.round(frame.light));
+      const half = Math.floor(light / 2);
+      for (let oy = 0; oy < light; oy += 1) {
+        for (let ox = 0; ox < light; ox += 1) {
           put(Math.round(city.x) - half + ox, Math.round(city.y) - half + oy, beacon);
         }
       }
@@ -440,10 +508,10 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
       [sunAngle - 2.3, 30],
       [sunAngle + Math.PI, 46],
     ] as const;
-    for (let y = 0; y < ART; y += 1) {
-      for (let x = 0; x < ART; x += 1) {
-        const fx = x + 0.5 - sun.x;
-        const fy = y + 0.5 - sun.y;
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const fx = (x + 0.5 - sun.x) / unit;
+        const fy = (y + 0.5 - sun.y) / unit;
         const distance = Math.hypot(fx, fy);
         if (distance > 130) continue;
         const core = distance < 42 ? (1 - distance / 42) ** 1.6 : 0;
@@ -466,14 +534,14 @@ function planetArt(frame: Frame, cities: readonly City[], lightsOf: readonly (re
             Math.exp(-((side / (1.4 + out * 0.04)) ** 2)) * (1 - out / reach) ** 1.2,
           );
         }
-        const value = Math.max(core, bloom, streak, rays * 0.85) * smooth(0, 10, y);
+        const value = Math.max(core, bloom, streak, rays * 0.85) * smooth(0, 10 * unit, y);
         const t = threshold(x, y);
         if (value <= t) continue;
-        pixels[y * ART + x] =
+        pixels[y * size + x] =
           value > 0.72 ? flareWhite : value > 0.38 + t * 0.3 ? flareMid : flareOuter;
       }
     }
-  });
+  }
 }
 
 interface ArcPixel {
@@ -490,7 +558,22 @@ const ARC_STAGGER = 0.35;
  * Every pixel the arcs paint, with the moment it appears: each arc draws from the machine that
  * sent the work to the one that received it, lighting the lattice beneath as it passes.
  */
-function arcPixels(frame: Frame, arcs: readonly Arc[], lightsOf: readonly (readonly Point[])[]) {
+function arcPixels(
+  designFrame: Frame,
+  designArcs: readonly Arc[],
+  designLights: readonly (readonly Point[])[],
+  size: number,
+) {
+  const unit = size / ART;
+  const frame = scaleFrame(designFrame, size);
+  const arcs = designArcs.map((link) => ({
+    ...link,
+    points: link.points.map((point) => ({
+      ...scalePoint(point, unit),
+      ground: scalePoint(point.ground, unit),
+    })),
+  }));
+  const lightsOf = designLights.map((lights) => lights.map((light) => scalePoint(light, unit)));
   const { planet } = frame;
   const zoom = (frame.gap / 4.6) ** 2;
   const groundLit = packRgba(mix(SKY.accent, SKY.bg, 0.5));
@@ -504,8 +587,8 @@ function arcPixels(frame: Frame, arcs: readonly Arc[], lightsOf: readonly (reado
   const put = (x: number, y: number, color: number, t: number, order: number) => {
     const px = Math.round(x);
     const py = Math.round(y);
-    if (px < 0 || py < 0 || px >= ART || py >= ART) return;
-    const index = py * ART + px;
+    if (px < 0 || py < 0 || px >= size || py >= size) return;
+    const index = py * size + px;
     const at = (order * ARC_STAGGER + t) / span;
     const previous = pixels.get(index);
     pixels.set(index, { color, at: previous === undefined ? at : Math.min(previous.at, at) });
@@ -526,10 +609,10 @@ function arcPixels(frame: Frame, arcs: readonly Arc[], lightsOf: readonly (reado
       let when = 0;
       for (const point of sources) {
         const above = point.height * planet.r;
-        const spread = 2.4 + above * 0.26;
+        const spread = 2.4 * unit + above * 0.26;
         const d2 = (dot.x - point.ground.x) ** 2 + (dot.y - point.ground.y) ** 2;
         if (d2 > 9 * spread * spread) continue;
-        const value = Math.exp(-d2 / (2 * spread * spread)) * (2.4 / spread) ** 0.4;
+        const value = Math.exp(-d2 / (2 * spread * spread)) * ((2.4 * unit) / spread) ** 0.4;
         if (value > lit) {
           lit = value;
           when = point.t;
@@ -547,9 +630,10 @@ function arcPixels(frame: Frame, arcs: readonly Arc[], lightsOf: readonly (reado
     const peak = Math.max(...points.map((point) => point.height), 0.001);
     for (const point of points) {
       const ends = smooth(0, 0.16, point.t) * smooth(0, 0.16, 1 - point.t);
-      const width = 1.8 + 1.6 * (point.height / peak);
-      for (let oy = -3; oy <= 3; oy += 1) {
-        for (let ox = -3; ox <= 3; ox += 1) {
+      const width = (1.8 + 1.6 * (point.height / peak)) * unit;
+      const reach = Math.ceil(width) - 1;
+      for (let oy = -reach; oy <= reach; oy += 1) {
+        for (let ox = -reach; ox <= reach; ox += 1) {
           const x = Math.round(point.x + ox);
           const y = Math.round(point.y + oy);
           const reach = Math.hypot(ox, oy) / width;
@@ -595,16 +679,30 @@ const ARC_FLIGHT_MS = 800;
  * The arcs, drawn once after the cities light: each pixel appears at its moment, then the layer
  * holds still. A re-render mid-flight keeps the original start, so the flight never restarts.
  */
-function ArcLayer({ pixels, flights }: { pixels: readonly ArcPixel[]; flights: number }) {
+function ArcLayer({
+  frame,
+  arcs,
+  lightsOf,
+}: {
+  frame: Frame;
+  arcs: readonly Arc[];
+  lightsOf: readonly (readonly Point[])[];
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const started = useRef<{ key: string; at: number } | null>(null);
-  const key = `${flights}:${pixels.length}:${pixels[0]?.index ?? -1}:${pixels.at(-1)?.index ?? -1}`;
+  // Drawn on the same dot grid as the planet beneath it, which shares its box.
+  const { holder, scale, canvasStyle } = useDitherFit({ width: ART });
+  const size = scale === null ? null : scaled(ART, scale);
+  const pixels = size === null ? [] : arcPixels(frame, arcs, lightsOf, size);
+  const flights = arcs.length;
+  // The flight keeps its start through a redraw at another size.
+  const key = `${frame.key}:${arcs.map(({ points }) => `${points[0]?.x},${points.at(-1)?.x}`).join(";")}`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- paints a canvas on animation frames until the arcs land
   useLayoutEffect(() => {
     const node = canvas.current;
     const context = node?.getContext("2d");
-    if (!node || !context || pixels.length === 0) return;
-    const image = context.createImageData(ART, ART);
+    if (!node || !context || size === null || pixels.length === 0) return;
+    const image = context.createImageData(size, size);
     const buffer = new Uint32Array(image.data.buffer);
     const durationMs = ARC_FLIGHT_MS * (1 + ARC_STAGGER * Math.max(0, flights - 1));
     if (started.current?.key !== key) {
@@ -630,10 +728,23 @@ function ArcLayer({ pixels, flights }: { pixels: readonly ArcPixel[]; flights: n
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [key, pixels, flights]);
+  }, [key, pixels, flights, size]);
   return (
-    <span aria-hidden="true" data-wrapped-dither="" className="absolute inset-0 block">
-      <canvas ref={canvas} width={ART} height={ART} className="block size-full" />
+    <span
+      ref={holder}
+      aria-hidden="true"
+      data-wrapped-dither=""
+      className="absolute inset-0 block overflow-hidden"
+    >
+      {size === null ? null : (
+        <canvas
+          ref={canvas}
+          width={size}
+          height={size}
+          className="block"
+          style={canvasStyle(size, size) ?? { width: "100%", height: "100%" }}
+        />
+      )}
     </span>
   );
 }
@@ -773,7 +884,7 @@ export function PlacesScene({ stats, labels: { number } }: SceneProps) {
           className="absolute inset-0"
           style={vars({ "--i": 1 })}
         />
-        <ArcLayer pixels={arcPixels(frame, arcs, lightsOf)} flights={arcs.length} />
+        <ArcLayer frame={frame} arcs={arcs} lightsOf={lightsOf} />
         {/* Each light switches on once, at its thread's place in the year. */}
         {lights.map((light) => (
           <span

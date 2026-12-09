@@ -24,7 +24,19 @@ import {
   StatPill,
   vars,
 } from "./WrappedParts";
-import { BAYER, BAYER4, ditherPixels, mix, noise2, packRgba, smooth } from "./wrappedDither";
+import {
+  BAYER,
+  BAYER4,
+  ditherPixels,
+  mix,
+  noise2,
+  packRgba,
+  scaled,
+  scaledEven,
+  scaledKey,
+  smooth,
+  type DitherArt,
+} from "./wrappedDither";
 import { ProjectIconShade } from "./wrappedProjectIcons";
 import { TONES } from "./wrappedTones";
 
@@ -294,34 +306,46 @@ const CREW_NIGHT = TONES.orchid.bg;
  * The leading model as an eclipsed star, in the planets' own inks: a night disc to hold its mark,
  * a lit rim, and a rayed corona that dithers out into the sky.
  */
-const SUN = (tint: string) =>
-  ditherPixels(`model-sun:${tint}`, 128, 128, (pixels) => {
-    const DISC = 34;
-    const CORONA = 28;
-    const cTint = packRgba(tint);
-    const cBelt = packRgba(mix(tint, NIGHT, 0.32));
-    const cNight = packRgba(mix(tint, NIGHT, 0.78));
-    for (let y = 0; y < 128; y += 1) {
-      const dy = y - 64;
-      const bRow = (y & 7) << 3;
-      for (let x = 0; x < 128; x += 1) {
-        const dx = x - 64;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        const pIdx = y * 128 + x;
-        if (d <= DISC) {
-          pixels[pIdx] = d >= DISC - 1.5 ? cTint : cNight;
-          continue;
-        }
-        if (d > DISC + CORONA) continue;
-        const th = BAYER[bRow | (x & 7)]!;
-        const around = Math.atan2(dy, dx);
-        const rays = 0.7 + 0.3 * Math.sin(around * 14 + Math.sin(around * 5) * 1.5);
-        const g = (1 - (d - DISC) / CORONA) ** 1.3 * rays;
-        if (g > th) pixels[pIdx] = cTint;
-        else if (g * 2 > th) pixels[pIdx] = cBelt;
+const SUN = (tint: string): DitherArt => ({
+  width: 128,
+  height: 128,
+  draw: (scale) => {
+    const size = scaled(128, scale);
+    return ditherPixels(scaledKey(`model-sun:${tint}`, scale, size, size), size, size, (pixels) => {
+      sunPixels(pixels, size, tint);
+    });
+  },
+});
+
+function sunPixels(pixels: Uint32Array, size: number, tint: string) {
+  const unit = size / 128;
+  const middle = Math.round(size / 2);
+  const DISC = 34 * unit;
+  const CORONA = 28 * unit;
+  const cTint = packRgba(tint);
+  const cBelt = packRgba(mix(tint, NIGHT, 0.32));
+  const cNight = packRgba(mix(tint, NIGHT, 0.78));
+  for (let y = 0; y < size; y += 1) {
+    const dy = y - middle;
+    const bRow = (y & 7) << 3;
+    for (let x = 0; x < size; x += 1) {
+      const dx = x - middle;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const pIdx = y * size + x;
+      if (d <= DISC) {
+        pixels[pIdx] = d >= DISC - 1.5 ? cTint : cNight;
+        continue;
       }
+      if (d > DISC + CORONA) continue;
+      const th = BAYER[bRow | (x & 7)]!;
+      const around = Math.atan2(dy, dx);
+      const rays = 0.7 + 0.3 * Math.sin(around * 14 + Math.sin(around * 5) * 1.5);
+      const g = (1 - (d - DISC) / CORONA) ** 1.3 * rays;
+      if (g > th) pixels[pIdx] = cTint;
+      else if (g * 2 > th) pixels[pIdx] = cBelt;
     }
-  });
+  }
+}
 
 /** The planet's night pocket for its mark, and how far that pocket dithers out into the face. */
 const POCKET = 14;
@@ -332,86 +356,109 @@ const POCKET_EDGE = 4;
  * face, cloud belts and a dithered night edge toward the rim facing away from the sun. The
  * largest one wears a ring, which passes behind the pocket.
  */
-const PLANET = (tint: string, angle: number, ringed: boolean) => {
-  return ditherPixels(`model-planet:${tint}:${angle.toFixed(2)}:${ringed}`, 80, 80, (pixels) => {
-    const lx = Math.cos(angle) * 0.42;
-    const ly = Math.sin(angle) * 0.42;
-    const lz = Math.sqrt(1 - lx * lx - ly * ly);
-    const cTint = packRgba(tint);
-    const cNight = packRgba(mix(tint, NIGHT, 0.78));
-    const cBelt = packRgba(mix(tint, NIGHT, 0.32));
-    const cPocket = packRgba(mix(tint, NIGHT, 0.88));
-    const cos = Math.cos(-0.38);
-    const sin = Math.sin(-0.38);
-    const inv26 = 1 / 26;
-    const inv39 = 1 / 39;
+const PLANET = (tint: string, angle: number, ringed: boolean): DitherArt => ({
+  width: 80,
+  height: 80,
+  draw: (scale) => {
+    const size = scaledEven(80, scale);
+    const key = `model-planet:${tint}:${angle.toFixed(2)}:${ringed}`;
+    return ditherPixels(scaledKey(key, scale, size, size), size, size, (pixels) => {
+      planetPixels(pixels, size, tint, angle, ringed);
+    });
+  },
+});
 
-    const ringVal = (dx: number, dy: number, front: boolean): number => {
-      if (!ringed) return -1;
-      const along = dx * cos + dy * sin;
-      const across = -dx * sin + dy * cos;
-      if (across >= 0 !== front) return -1;
-      const sa = along * inv39;
-      const sb = across * 0.1;
-      const spread2 = sa * sa + sb * sb;
-      if (spread2 < 0.5476 || spread2 > 1) return -1;
-      return spread2 < 0.6889 ? 0.5 : 0.95;
-    };
+function planetPixels(
+  pixels: Uint32Array,
+  size: number,
+  tint: string,
+  angle: number,
+  ringed: boolean,
+) {
+  const unit = size / 80;
+  const middle = size / 2;
+  const lx = Math.cos(angle) * 0.42;
+  const ly = Math.sin(angle) * 0.42;
+  const lz = Math.sqrt(1 - lx * lx - ly * ly);
+  const cTint = packRgba(tint);
+  const cNight = packRgba(mix(tint, NIGHT, 0.78));
+  const cBelt = packRgba(mix(tint, NIGHT, 0.32));
+  const cPocket = packRgba(mix(tint, NIGHT, 0.88));
+  const cos = Math.cos(-0.38);
+  const sin = Math.sin(-0.38);
+  const inv26 = 1 / (26 * unit);
+  const inv39 = 1 / (39 * unit);
+  const across10 = 0.1 / unit;
+  const body2 = (26 * unit) ** 2;
+  const reach2 = (40 * unit) ** 2;
+  const pocketR = POCKET * unit;
+  const pocketEdge = POCKET_EDGE * unit;
 
-    for (let y = 0; y < 80; y += 1) {
-      const dy = y - 40;
-      const dy2 = dy * dy;
-      const bRow = (y & 7) << 3;
-      const pRow = y * 80;
-      for (let x = 0; x < 80; x += 1) {
-        const dx = x - 40;
-        const d2 = dx * dx + dy2;
-        if (!ringed && d2 > 676) continue;
-        if (d2 > 1600) continue;
-        const th = BAYER[bRow | (x & 7)]!;
-        const pIdx = pRow + x;
+  const ringVal = (dx: number, dy: number, front: boolean): number => {
+    if (!ringed) return -1;
+    const along = dx * cos + dy * sin;
+    const across = -dx * sin + dy * cos;
+    if (across >= 0 !== front) return -1;
+    const sa = along * inv39;
+    const sb = across * across10;
+    const spread2 = sa * sa + sb * sb;
+    if (spread2 < 0.5476 || spread2 > 1) return -1;
+    return spread2 < 0.6889 ? 0.5 : 0.95;
+  };
 
-        // Measured from the art's centre, between four pixels, so the pocket dithers symmetrically.
-        const pocket = Math.hypot(dx + 0.5, dy + 0.5) - POCKET;
-        if (pocket <= 0) {
-          pixels[pIdx] = cPocket;
+  for (let y = 0; y < size; y += 1) {
+    const dy = y - middle;
+    const dy2 = dy * dy;
+    const bRow = (y & 7) << 3;
+    const pRow = y * size;
+    for (let x = 0; x < size; x += 1) {
+      const dx = x - middle;
+      const d2 = dx * dx + dy2;
+      if (!ringed && d2 > body2) continue;
+      if (d2 > reach2) continue;
+      const th = BAYER[bRow | (x & 7)]!;
+      const pIdx = pRow + x;
+
+      // Measured from the art's centre, between four pixels, so the pocket dithers symmetrically.
+      const pocket = Math.hypot(dx + 0.5, dy + 0.5) - pocketR;
+      if (pocket <= 0) {
+        pixels[pIdx] = cPocket;
+        continue;
+      }
+      if (
+        pocket < pocketEdge &&
+        1 - pocket / pocketEdge > mirroredThreshold(dx < 0 ? -1 - dx : dx, dy < 0 ? -1 - dy : dy)
+      ) {
+        pixels[pIdx] = cPocket;
+        continue;
+      }
+
+      const frontRing = ringVal(dx, dy, true);
+      if (frontRing > th) {
+        pixels[pIdx] = cTint;
+        continue;
+      }
+      if (d2 <= body2) {
+        const ndx = dx * inv26;
+        const ndy = dy * inv26;
+        const reach = d2 * inv26 * inv26;
+        if (reach >= 0.42 && Math.abs(Math.sin(ndy * 9.5)) > 0.82) {
+          pixels[pIdx] = cBelt;
           continue;
         }
-        if (
-          pocket < POCKET_EDGE &&
-          1 - pocket / POCKET_EDGE > mirroredThreshold(dx < 0 ? -1 - dx : dx, dy < 0 ? -1 - dy : dy)
-        ) {
-          pixels[pIdx] = cPocket;
-          continue;
-        }
-
-        const frontRing = ringVal(dx, dy, true);
-        if (frontRing > th) {
-          pixels[pIdx] = cTint;
-          continue;
-        }
-        if (d2 <= 676) {
-          const ndx = dx * inv26;
-          const ndy = dy * inv26;
-          const reach = d2 * inv26 * inv26;
-          if (reach >= 0.42 && Math.abs(Math.sin(ndy * 9.5)) > 0.82) {
-            pixels[pIdx] = cBelt;
-            continue;
-          }
-          const nz = Math.sqrt(1 - reach);
-          const lit = ndx * lx + ndy * ly + nz * lz;
-          const v = lit * 1.35 - 0.05;
-          pixels[pIdx] = v > th ? cTint : cNight;
-          continue;
-        }
-        const backRing = ringVal(dx, dy, false);
-        if (backRing > th) {
-          pixels[pIdx] = cTint;
-        }
+        const nz = Math.sqrt(1 - reach);
+        const lit = ndx * lx + ndy * ly + nz * lz;
+        const v = lit * 1.35 - 0.05;
+        pixels[pIdx] = v > th ? cTint : cNight;
+        continue;
+      }
+      const backRing = ringVal(dx, dy, false);
+      if (backRing > th) {
+        pixels[pIdx] = cTint;
       }
     }
-  });
-};
+  }
+}
 
 export function ModelsScene({ stats, labels: { percent, compact, number } }: SceneProps) {
   const byTokens = stats.models.length > 0;
@@ -649,9 +696,41 @@ function flareTints(sender: string, flares: readonly Flare[], tintOf: (model: st
  * model it sent subagents to: a thin thread carrying a glowing knot per subagent inside a glow
  * that fans out toward that model's mark, shifting from the star's colours to the model's.
  */
-function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: string) => string) {
+function flareArt(
+  sender: string,
+  flares: readonly Flare[],
+  tintOf: (model: string) => string,
+): DitherArt {
   const key = `crew-flames:${sender}:${tintOf(sender)}:${flares.map((flare) => [flare.model, tintOf(flare.model), flare.angle, flare.length, flare.embers].join("/")).join("|")}`;
-  return ditherPixels(key, ART, ART, (pixels) => {
+  return {
+    width: ART,
+    height: ART,
+    draw: (scale) => {
+      const size = scaled(ART, scale);
+      return ditherPixels(scaledKey(key, scale, size, size), size, size, (pixels) =>
+        drawFlares(pixels, size, sender, flares, tintOf),
+      );
+    },
+  };
+}
+
+/**
+ * Shapes are measured in design pixels from each dot's centre (`unit` dots per design pixel). Each
+ * mark's pocket is centred on a dot of the drawing, so its glow still dithers mirror-symmetrically.
+ */
+function drawFlares(
+  pixels: Uint32Array,
+  size: number,
+  sender: string,
+  flares: readonly Flare[],
+  tintOf: (model: string) => string,
+) {
+  const unit = size / ART;
+  const design = (value: number) => (value + 0.5) / unit - 0.5;
+  const onDot = (value: number) => Math.floor(value * unit) + 0.5;
+  const senderX = onDot(SENDER.x);
+  const senderY = onDot(SENDER.y);
+  {
     const tint = tintOf(sender);
     const tipTint = flareTints(sender, flares, tintOf);
     const cWhite = packRgba("#ffffff");
@@ -675,8 +754,8 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
       return {
         cos,
         sin,
-        worldX: world.x,
-        worldY: world.y,
+        worldX: onDot(world.x),
+        worldY: onDot(world.y),
         end: flare.length - 1,
         invLength: 1 / flare.length,
         length: flare.length,
@@ -693,24 +772,26 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
     const disc2 = WORLD_R * WORLD_R;
     const umbra2 = SENDER.r * SENDER.r;
 
-    for (let y = 0; y < ART; y += 1) {
-      const dy = y - STAR.y;
+    for (let y = 0; y < size; y += 1) {
+      const yd = design(y);
+      const dy = yd - STAR.y;
       const dy2 = dy * dy;
       const bRow = (y & 7) << 3;
       const b4Row = ((y + 1) & 3) << 2;
-      const pRow = y * ART;
-      const sDy = y + 0.5 - SENDER.y;
-      const sDy2 = sDy * sDy;
+      const pRow = y * size;
+      const sDy = y + 0.5 - senderY;
+      const sDy2 = (sDy / unit) ** 2;
 
-      for (let x = 0; x < ART; x += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const xd = design(x);
         const th = BAYER[bRow | (x & 7)]!;
         const pIdx = pRow + x;
 
         // 1. Each receiver's mark sits on a solid night disc wider than the mark.
         let onDisc = false;
         for (const f of prepared) {
-          const wDx = x + 0.5 - f.worldX;
-          const wDy = y + 0.5 - f.worldY;
+          const wDx = (x + 0.5 - f.worldX) / unit;
+          const wDy = (y + 0.5 - f.worldY) / unit;
           if (wDx * wDx + wDy * wDy <= disc2) {
             onDisc = true;
             break;
@@ -722,8 +803,8 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
         }
 
         // 2. The sender's sunspot: a solid umbra wider than its mark, then a penumbra.
-        const sDx = x + 0.5 - SENDER.x;
-        const sD2 = sDx * sDx + sDy2;
+        const sDx = x + 0.5 - senderX;
+        const sD2 = (sDx / unit) ** 2 + sDy2;
         if (sD2 <= umbra2) {
           pixels[pIdx] = cNight;
           continue;
@@ -738,7 +819,7 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
         }
 
         // 3. Flares (first matching flare along spine)
-        const dx = x - STAR.x;
+        const dx = xd - STAR.x;
         let hitFlare = false;
         for (const f of prepared) {
           const along = dx * f.cos + dy * f.sin - STAR.r;
@@ -749,8 +830,8 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
           if (across > gHalf) continue;
           const spread = across / gHalf;
           const inner = across / JET_HALF;
-          const wDx = x + 0.5 - f.worldX;
-          const wDy = y + 0.5 - f.worldY;
+          const wDx = (x + 0.5 - f.worldX) / unit;
+          const wDy = (y + 0.5 - f.worldY) / unit;
           const clear = smooth(clearFrom, clearTo, Math.sqrt(wDx * wDx + wDy * wDy));
           const isStar = 1 - smooth(0.2, 0.85, t) > BAYER4[b4Row | ((x + 2) & 3)]!;
 
@@ -793,7 +874,7 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
         for (const f of prepared) {
           const wDx = x + 0.5 - f.worldX;
           const wDy = y + 0.5 - f.worldY;
-          const past = Math.sqrt(wDx * wDx + wDy * wDy) - WORLD_R;
+          const past = Math.sqrt(wDx * wDx + wDy * wDy) / unit - WORLD_R;
           if (past >= EDGE_GLOW) continue;
           const g = 0.85 * (1 - past / EDGE_GLOW) ** 1.4;
           const markTh = mirroredThreshold(wDx, wDy);
@@ -811,8 +892,8 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
         if (fromStar <= 1) {
           let footHit = false;
           for (const f of prepared) {
-            const fdx = x - f.footX;
-            const fdy = y - f.footY;
+            const fdx = xd - f.footX;
+            const fdy = yd - f.footY;
             const fd2 = fdx * fdx + fdy * fdy;
             if (fd2 < 81 && 0.9 * (1 - Math.sqrt(fd2) / 9) > th) {
               pixels[pIdx] = cStarLight;
@@ -847,18 +928,18 @@ function flareArt(sender: string, flares: readonly Flare[], tintOf: (model: stri
       const flare = flares[fi]!;
       for (const along of prepared[fi]!.knots) {
         const point = flareSpine(flare, along);
-        const x0 = Math.round(point.x) - 1;
-        const y0 = Math.round(point.y) - 1;
+        const x0 = Math.round((point.x + 0.5) * unit - 0.5) - 1;
+        const y0 = Math.round((point.y + 0.5) * unit - 0.5) - 1;
         for (let ey = y0; ey <= y0 + 1; ey += 1) {
-          if (ey < 0 || ey >= ART) continue;
-          const rowOff = ey * ART;
+          if (ey < 0 || ey >= size) continue;
+          const rowOff = ey * size;
           for (let ex = x0; ex <= x0 + 1; ex += 1) {
-            if (ex >= 0 && ex < ART) pixels[rowOff + ex] = cWhite;
+            if (ex >= 0 && ex < size) pixels[rowOff + ex] = cWhite;
           }
         }
       }
     }
-  });
+  }
 }
 
 /** A model's mark in its own brand colours, sized to the dark pocket the art leaves for it. */
@@ -1170,16 +1251,38 @@ const RECEIPT_STARS: readonly (readonly [x: number, y: number, big: boolean])[] 
  * The receipt's header picture as a thermal printer would print it: one ink, ordered dither. The
  * T3 mark sits centered in the sky over a world's horizon, a ringed planet off to the right.
  */
-const RECEIPT_PRINT = () =>
-  ditherPixels("receipt-print", 168, 76, (pixels, width, height) => {
+const RECEIPT_PRINT = (): DitherArt => ({
+  width: 168,
+  height: 76,
+  draw: (scale) => {
+    const width = scaled(168, scale);
+    const height = scaled(76, scale);
+    return ditherPixels(scaledKey("receipt-print", scale, width, height), width, height, (pixels) =>
+      drawReceiptPrint(pixels, width, height),
+    );
+  },
+});
+
+/** Shapes are measured in design pixels from each dot's centre; the stars stay single dots. */
+function drawReceiptPrint(pixels: Uint32Array, width: number, height: number) {
+  const unit = width / 168;
+  const design = (value: number) => (value + 0.5) / unit - 0.5;
+  {
     const ink = packRgba("#17130a");
     const logo = new Uint8Array(width * height);
     const mark = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     if (mark) {
       mark.canvas.width = width;
       mark.canvas.height = height;
-      const scale = 26 / 56.96;
-      mark.setTransform(scale, 0, 0, scale, 84 - 21.5 - 15.5309 * scale, 14 - 37 * scale);
+      const size = (26 / 56.96) * unit;
+      mark.setTransform(
+        size,
+        0,
+        0,
+        size,
+        (84 - 21.5) * unit - 15.5309 * size,
+        14 * unit - 37 * size,
+      );
       // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- canvas fill, not Array#fill
       mark.fill(new Path2D(T3_WORDMARK_PATH));
       const alpha = mark.getImageData(0, 0, width, height).data;
@@ -1190,29 +1293,31 @@ const RECEIPT_PRINT = () =>
     const PY = 25;
     const PR = 10;
     const HR = 330;
-    const HY = height - 22 + HR;
+    const HY = 76 - 22 + HR;
     const cos = Math.cos(-0.32);
     const sin = Math.sin(-0.32);
     for (let y = 0; y < height; y += 1) {
+      const yd = design(y);
       for (let x = 0; x < width; x += 1) {
+        const xd = design(x);
         const index = y * width + x;
         if (logo[index]) continue;
         // Sky: solid ink, a faint glow off the top left.
-        let b = 0.3 * Math.max(0, 1 - Math.hypot(x, y + 8) / 60) ** 1.8;
+        let b = 0.3 * Math.max(0, 1 - Math.hypot(xd, yd + 8) / 60) ** 1.8;
         // Horizon: a dark banded face, a bright limb, and a thin atmosphere above it.
-        const hd = Math.hypot(x - 84, y - HY);
+        const hd = Math.hypot(xd - 84, yd - HY);
         if (hd <= HR) {
           const depth = HR - hd;
           b =
             depth < 1.4
               ? 1
-              : 0.24 * smooth(9, 0, depth) + 0.1 * noise2(x / 22, y / 3.2) * smooth(2, 8, depth);
+              : 0.24 * smooth(9, 0, depth) + 0.1 * noise2(xd / 22, yd / 3.2) * smooth(2, 8, depth);
         } else if (hd - HR < 7) {
           b = Math.max(b, 0.55 * (1 - (hd - HR) / 7) ** 1.4);
         }
         // Ringed planet, lit from the upper left; the ring passes in front of its lower half.
-        const dx = x - PX;
-        const dy = y - PY;
+        const dx = xd - PX;
+        const dy = yd - PY;
         const ringX = dx * cos - dy * sin;
         const ringY = (dx * sin + dy * cos) * 3.6;
         const ring = Math.hypot(ringX, ringY);
@@ -1233,7 +1338,9 @@ const RECEIPT_PRINT = () =>
         if (b <= BAYER[((y & 7) << 3) | (x & 7)]!) pixels[index] = ink;
       }
     }
-    for (const [x, y, big] of RECEIPT_STARS) {
+    for (const [designX, designY, big] of RECEIPT_STARS) {
+      const x = Math.round((designX + 0.5) * unit - 0.5);
+      const y = Math.round((designY + 0.5) * unit - 0.5);
       pixels[y * width + x] = 0;
       if (big)
         for (const [ox, oy] of [
@@ -1244,7 +1351,8 @@ const RECEIPT_PRINT = () =>
         ] as const)
           pixels[(y + oy) * width + x + ox] = 0;
     }
-  });
+  }
+}
 
 export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps) {
   const priced = stats.models
