@@ -16,7 +16,7 @@ site/src/
   setup/      connecting computers: the setup panel, pairing and its clips/
   t3code/     the parts of the T3 Code web app the site runs on
 packages/     trimmed copies of the T3 Code packages the site imports
-scripts/      deploying
+vercel.json   how Vercel builds the site, and its caching and security headers
 ```
 
 Tests sit next to the code they cover. In `site/src`, `~/` means `t3code/`.
@@ -35,23 +35,14 @@ pnpm install
 pnpm dev        # local dev server
 pnpm build      # production build into site/dist
 pnpm preview    # serve the production build, with the live site's headers
-pnpm check      # formatting, lint, types and tests; GitHub runs this on every push
+pnpm check      # formatting, lint, types and tests
 pnpm format     # fix formatting
 ```
 
 ## Deploying
 
-The site is served as static files from the `t3code-wrapped` Vercel project, at
-https://t3-wrapped.vercel.app. Link this checkout once with `vercel link` (it writes the
-git-ignored `.vercel/` folder), then:
-
-```sh
-pnpm deploy:preview      # a preview URL; production is untouched
-pnpm deploy:production   # t3-wrapped.vercel.app
-```
-
-Both run the checks first and refuse to deploy uncommitted changes. Production also has to be `main`,
-matching GitHub. `site/vercel.json` sets the live site's caching and security headers.
+Vercel deploys every push to `main` to https://t3-wrapped.vercel.app, and gives every other branch
+a preview URL. It runs `pnpm check` before building, so a commit that fails never goes live.
 
 ## License
 

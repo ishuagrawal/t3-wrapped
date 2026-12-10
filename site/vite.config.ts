@@ -3,7 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
-import vercel from "./vercel.json" with { type: "json" };
+import vercel from "../vercel.json" with { type: "json" };
 
 // The T3 Code release this site was extracted from. The shared connection code compares it with
 // the paired server's version to word its version warnings.
@@ -34,6 +34,8 @@ export default defineConfig({
     react({ compiler: true }),
     tailwindcss(),
   ],
+  // Keeps hosts from baking their own VITE_ settings into the site; Vercel adds its analytics config.
+  envPrefix: "T3_WRAPPED_",
   define: {
     ...Object.fromEntries(unset.map((key) => [`import.meta.env.${key}`, JSON.stringify("")])),
     "import.meta.env.APP_VERSION": JSON.stringify(T3_CODE_VERSION),
@@ -53,6 +55,6 @@ export default defineConfig({
         .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])),
     ),
   },
-  fmt: { ignorePatterns: ["dist/**"] },
-  lint: { ignorePatterns: ["dist/**"] },
+  fmt: { ignorePatterns: ["dist/**", "node_modules/**"] },
+  lint: { ignorePatterns: ["dist/**", "node_modules/**"] },
 });
