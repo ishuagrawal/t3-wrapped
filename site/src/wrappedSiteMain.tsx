@@ -65,7 +65,10 @@ function SiteWrappedPage() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connects links that arrive through the page's address
   useEffect(() => {
     if (!catalogRead || !connecting) return;
-    void agentLinks.run(connectLink).then(() => setAdding(null));
+    void agentLinks.run(connectLink).then(() => {
+      setSettingUp(false);
+      setAdding(null);
+    });
   }, [catalogRead, connecting, connectLink]);
   const agentFailures =
     !connecting && links.some(({ status }) => status === "failed") ? (
@@ -101,6 +104,11 @@ function SiteWrappedPage() {
               reconnect={machines.length > 0}
               adding={connected}
               onDone={stopAdding}
+              onAgentLinks={(pastedLinks) => {
+                setSettingUp(false);
+                setAdding(null);
+                agentLinks.add(pastedLinks);
+              }}
               agentLinks={connecting ? links : []}
               agentFailures={agentFailures}
             />

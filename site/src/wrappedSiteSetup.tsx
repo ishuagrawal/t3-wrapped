@@ -38,7 +38,11 @@ import { cn } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentPresentations } from "./state/presentation";
 import { useAtomCommand } from "./state/use-atom-command";
-import type { AgentLink, AgentLinkResult } from "./wrappedAgentPairing";
+import {
+  readAgentPairingUrl,
+  type AgentLink,
+  type AgentLinkResult,
+} from "./wrappedAgentPairing";
 import {
   agentSetupLink,
   WrappedAgentFailures,
@@ -183,7 +187,10 @@ function readPairingInput(
   value: string,
   input: { readonly adding: boolean; readonly address: string | null },
 ): PairingInput | null {
-  const trimmed = value.trim();
+  const trimmed = value
+    .trim()
+    .replace(/^["'<]+|["'>]+$/gu, "")
+    .trim();
   if (/^[A-Za-z0-9]{8,32}$/u.test(trimmed)) {
     return input.address === null
       ? { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, route: "code" }
@@ -608,6 +615,7 @@ export function WrappedSetupPanel({
   reconnect = false,
   adding = false,
   onDone,
+  onAgentLinks,
   agentLinks,
   agentFailures,
 }: {
@@ -619,6 +627,8 @@ export function WrappedSetupPanel({
   readonly adding?: boolean;
   /** A computer was added, or adding one was called off. */
   readonly onDone: () => void;
+  /** Called when the visitor pastes a Wrapped agent URL (`#pair=` / `?pair=`) into the field. */
+  readonly onAgentLinks: (links: readonly string[]) => void;
   /** The T3 agent's links connecting now, which take the choice's place. */
   readonly agentLinks: readonly AgentLink[];
   /** Why some of the agent's links didn't work, if any didn't. */
@@ -907,6 +917,14 @@ export function WrappedSetupPanel({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const unwrapped = readAgentPairingUrl(link);
+    if (unwrapped.length > 0) {
+      setLink("");
+      setAddress(null);
+      setError(null);
+      onAgentLinks(unwrapped);
+      return;
+    }
     const input = readPairingInput(link, { adding, address: address?.origin ?? null });
     if (input === null || ("plainAddress" in input && address !== null)) {
       setError(unreadableError());

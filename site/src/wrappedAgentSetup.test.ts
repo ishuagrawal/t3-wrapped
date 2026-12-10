@@ -29,29 +29,37 @@ describe("agent setup prompt", () => {
   it("opens tunnels that can't hang the agent and close by themselves", () => {
     const tunnel = prompt.split("\n").find((line) => line.includes("ssh -f"))!;
     for (const part of [
+      "-T",
+      "-S none",
       "-o BatchMode=yes",
+      "-o ConnectTimeout=5",
       "-o ExitOnForwardFailure=yes",
       "-o RemoteCommand=none",
-      ":127.0.0.1:",
+      "127.0.0.1:<free port>:127.0.0.1:",
       "sleep 900",
       "</dev/null >/dev/null 2>&1",
     ]) {
       expect(tunnel).toContain(part);
     }
+    expect(prompt).toContain("Start-Process -WindowStyle Hidden ssh");
+    expect(prompt).toContain("Start-Sleep 900");
   });
 
   it("never asks for another environment's access", () => {
     expect(prompt).not.toMatch(/peerLinksPair|delegate_task|environment link\b/u);
   });
 
-  it("opens one address for every computer, in a browser that can use it", () => {
+  it("opens one address for every computer, in the current non-Safari browser across OSes", () => {
     const address = prompt
       .split("\n")
       .find((line) => line.includes(`${SITE}/#pair=`))!
       .trim();
     expect(readAgentPairingLinks(new URL(address).hash)).toHaveLength(1);
     expect(address.match(/pair=/gu)).toHaveLength(2);
+    expect(prompt).toContain("open '<address>'");
     expect(prompt).toContain('open -a "Google Chrome"');
+    expect(prompt).toContain("Start-Process '<address>'");
+    expect(prompt).toContain("xdg-open '<address>'");
     expect(prompt).toContain("Safari blocks these links");
   });
 });

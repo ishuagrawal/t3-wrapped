@@ -5,6 +5,7 @@ import {
   type AgentLinkResult,
   createAgentLinks,
   readAgentPairingLinks,
+  readAgentPairingUrl,
   takeAgentLinks,
 } from "./wrappedAgentPairing";
 
@@ -17,6 +18,9 @@ describe("readAgentPairingLinks", () => {
   it.each([
     ["as t3 pair prints it", `#pair=${HERE}`, [HERE]],
     ["percent-encoded", `#pair=${encode(HERE)}`, [HERE]],
+    ["double-encoded", `#pair=${encode(encode(HERE))}`, [HERE]],
+    ["with a hash-router slash", `#/pair=${encode(HERE)}`, [HERE]],
+    ["with a hash-router query", `#/?pair=${encode(HERE)}&pair=${encode(TUNNEL)}`, [HERE, TUNNEL]],
     ["as macOS's open rewrites it", `#pair=${HERE.replace("#", "%23")}`, [HERE]],
     [
       "several, percent-encoded",
@@ -41,15 +45,17 @@ describe("readAgentPairingLinks", () => {
   });
 });
 
-function addressBar(hash: string) {
+function addressBar(hash: string, search = "?year=2026") {
   const target = new EventTarget();
-  const location = { hash, pathname: "/", search: "?year=2026" };
+  const location = { hash, pathname: "/", search };
   const bar: AddressBar = {
     location,
     history: {
       state: { key: "kept" },
       replaceState: (_state, _unused, url) => {
-        location.hash = new URL(String(url), "https://site.test").hash;
+        const next = new URL(String(url), "https://site.test");
+        location.search = next.search;
+        location.hash = next.hash;
       },
     },
     addEventListener: target.addEventListener.bind(target),
@@ -65,6 +71,46 @@ function addressBar(hash: string) {
     },
   };
 }
+
+describe("readAgentPairingUrl", () => {
+  it.each([
+    [
+      "a single wrapped hash URL",
+      `https://t3-wrapped.vercel.app/#pair=${encode(HERE)}`,
+      [HERE],
+    ],
+    [
+      "a quoted multi-computer wrapped URL",
+      `"https://t3-wrapped.vercel.app/#pair=${encode(HERE)}&pair=${encode(TUNNEL)}"`,
+      [HERE, TUNNEL],
+    ],
+    [
+      "a wrapped query URL",
+      `https://t3-wrapped.vercel.app/?pair=${encode(HERE)}&pair=${encode(CONNECT)}`,
+      [HERE, CONNECT],
+    ],
+    [
+      "an unencoded wrapped query URL",
+      `https://t3-wrapped.vercel.app/?pair=${HERE}`,
+      [HERE],
+    ],
+    [
+      "a wrapped hash-router URL",
+      `https://t3-wrapped.vercel.app/#/?pair=${encode(HERE)}`,
+      [HERE],
+    ],
+    ["a direct T3 Code pairing link", HERE, []],
+    ["a bare pairing code", "WHNVE38QDMRJ", []],
+    ["a T3 Connect MCP URL", "https://prod-ab12.t3coderelay.com/mcp", []],
+    [
+      "a hosted app pairing link",
+      `https://app.t3.codes/pair?host=${encode("https://prod-ab12.t3coderelay.com")}#token=ABCD2345EFGH`,
+      [],
+    ],
+  ])("unwraps %s", (_, input, links) => {
+    expect(readAgentPairingUrl(input)).toEqual(links);
+  });
+});
 
 describe("takeAgentLinks", () => {
   it("takes the links the page opened with out of its address", () => {
@@ -98,6 +144,30 @@ describe("takeAgentLinks", () => {
     takeAgentLinks(bar, onLinks);
     expect(location.hash).toBe("");
     expect(onLinks).not.toHaveBeenCalled();
+  });
+
+  it("takes links out of query parameters while keeping other query params and route hash", () => {
+    const { bar, location } = addressBar(
+      "#/",
+      `?year=2026&pair=${encode(HERE)}&pair=${encode(TUNNEL)}`,
+    );
+    const onLinks = vi.fn();
+    takeAgentLinks(bar, onLinks);
+    expect(onLinks.mock.calls).toEqual([[[HERE, TUNNEL]]]);
+    expect(location.search).toBe("?year=2026");
+    expect(location.hash).toBe("#/");
+  });
+
+  it("reattaches an unencoded #token= hash when an agent used ?pair=", () => {
+    const { bar, location } = addressBar(
+      "#token=ABCD2345EFGH",
+      "?pair=http://127.0.0.1:3773/pair",
+    );
+    const onLinks = vi.fn();
+    takeAgentLinks(bar, onLinks);
+    expect(onLinks.mock.calls).toEqual([[[HERE]]]);
+    expect(location.search).toBe("");
+    expect(location.hash).toBe("");
   });
 });
 
