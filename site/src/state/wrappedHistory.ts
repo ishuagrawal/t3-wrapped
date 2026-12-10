@@ -20,6 +20,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
+import { familiesToRead } from "./wrappedHistory.logic";
 
 const OLDER_SETTLED_PAGE = 50;
 const FAMILY_READS_AT_ONCE = 4;
@@ -31,6 +32,8 @@ export interface EnvironmentWrappedHistory {
   /** Every thread this environment created in the window that the existing reads could find. */
   readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly isPending: boolean;
+  /** The machine has answered this session, so `threads` is what it holds now. */
+  readonly loaded: boolean;
   /** False when a read failed, so some threads may be missing. */
   readonly complete: boolean;
 }
@@ -108,17 +111,10 @@ const leftOutRowsRead = createEnvironmentQueryAtomFamily(connectionAtomRuntime, 
     }
 
     if (input.families) {
-      const archivedIds = new Set(archived.map((thread) => thread.id));
-      const roots = [...(snapshot?.threads ?? []), ...rows].filter(
-        (thread) =>
-          thread.lineage.rootThreadId === thread.id &&
-          !archivedIds.has(thread.id) &&
-          createdIn(thread, fromMs, beforeMs),
-      );
       const families = yield* Effect.forEach(
-        roots,
-        (root) =>
-          request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, { threadId: root.id }).pipe(
+        familiesToRead([...(snapshot?.threads ?? []), ...rows], fromMs, beforeMs),
+        (threadId) =>
+          request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, { threadId }).pipe(
             Effect.map(({ threads }) => threads),
             Effect.orElseSucceed(() => null),
           ),
@@ -155,6 +151,7 @@ const wrappedHistoryAtom = Atom.family((windowKey: string) =>
             label,
             threads: [],
             isPending: state?.status === "synchronizing",
+            loaded: false,
             complete: false,
           };
         }
@@ -181,6 +178,7 @@ const wrappedHistoryAtom = Atom.family((windowKey: string) =>
           label,
           threads: [...byId.values()],
           isPending: leftOut === null && !AsyncResult.isFailure(result),
+          loaded: leftOut !== null,
           complete: leftOut?.complete === true,
         };
       },

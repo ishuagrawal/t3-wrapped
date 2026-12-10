@@ -22,7 +22,9 @@ export function wrappedWindow(year: number, now: Date) {
 /** One reason the story may leave activity out, named by what the reader would fix. */
 export type WrappedGap =
   | { readonly kind: "access" | "unread" | "refreshing"; readonly provider: UsageProviderKind }
-  | { readonly kind: "unreported" | "outdated" | "threads"; readonly machine: string };
+  | { readonly kind: "unreported" | "outdated" | "threads"; readonly machine: string }
+  /** The machine couldn't be reached, so what it last reported stands in. */
+  | { readonly kind: "snapshot"; readonly machine: string; readonly savedAt: string };
 
 export interface WrappedGapInput {
   readonly environments: readonly {
@@ -39,6 +41,8 @@ export interface WrappedGapInput {
     readonly label: string;
     readonly complete: boolean;
   }[];
+  /** When each machine read from an earlier snapshot was last reached, as ISO text. */
+  readonly cachedAt?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -51,7 +55,10 @@ export function activityGaps(input: WrappedGapInput): readonly WrappedGap[] {
     gaps.set(`${gap.kind}:${"provider" in gap ? gap.provider : gap.machine}`, gap);
   const silent = new Set<string>();
   for (const { environmentId, label, summary, error } of input.environments) {
-    if (summary === null || error !== null) {
+    const savedAt = input.cachedAt?.get(environmentId);
+    if (savedAt !== undefined) {
+      add({ kind: "snapshot", machine: label, savedAt });
+    } else if (summary === null || error !== null) {
       silent.add(environmentId);
       add({ kind: "unreported", machine: label });
     }

@@ -1,43 +1,56 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationReadScope,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { T, useGT, useLocale, Var } from "gt-react";
 import {
   ArrowRightIcon,
+  HistoryIcon,
   LaptopIcon,
   LoaderCircleIcon,
   LockIcon,
   PauseIcon,
   PlayIcon,
   PlusIcon,
+  RefreshCwIcon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
-import { type CSSProperties, type FormEvent, type Ref, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+  type Ref,
+  useRef,
+  useState,
+} from "react";
 
 import "./wrappedSite/setup.css";
 
 import { parsePairingUrlFields } from "./components/settings/ConnectionsSettings.logic";
 import { WrappedButton, WrappedField, WrappedNudge } from "./components/wrapped/WrappedControls";
+import { useMomentLabel } from "./components/wrapped/wrappedLabels";
+import type { MissingMachines } from "./components/wrapped/wrappedSnapshots";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./components/ui/tooltip";
+import { environmentCatalog } from "./connection/catalog";
 import { connectPairing, describeEnvironment } from "./connection/onboarding";
 import { isLoopbackHostname } from "./environments/primary/target";
 import { m } from "./i18n/messages";
 import { cn } from "./lib/utils";
+import { appAtomRegistry } from "./rpc/atomRegistry";
+import { environmentPresentations } from "./state/presentation";
 import { useAtomCommand } from "./state/use-atom-command";
+import type { AgentLink, AgentLinkResult } from "./wrappedAgentPairing";
+import {
+  agentSetupLink,
+  WrappedAgentFailures,
+  WrappedAgentProgress,
+  WrappedAgentSetupLink,
+} from "./wrappedAgentSetup";
 import {
   addressRoute,
+  isSafari,
   networkAccessBlocked,
-  pairingProblem,
+  pairComputer,
   type PairingProblem,
-  versionProblem,
 } from "./wrappedSitePairing";
 import setupPoster from "./wrappedSite/setup-poster.jpg";
 import setupMp4 from "./wrappedSite/setup.mp4";
@@ -54,9 +67,6 @@ import localWebm from "./wrappedSite/setup-local.webm";
 
 /** The desktop app's first port choice; a bare code is tried there. */
 const DESKTOP_DEFAULT_ORIGIN = "http://127.0.0.1:3773";
-
-/** Wrapped only reads threads and usage, so that is all the page asks for, whatever the link allows. */
-const WRAPPED_SCOPES = [AuthOrchestrationReadScope, AuthDiagnosticsReadScope];
 
 interface SetupClip {
   readonly webm: string;
@@ -146,8 +156,8 @@ type PairingInput =
   /** A plain http address with no code, such as the MCP URL of a computer with T3 Connect off. */
   | { readonly plainAddress: string };
 
-/** Where a pasted value was headed: an MCP URL to ask first, or a code by one of the routes. */
-type Via = "mcp" | Extract<PairingInput, { readonly route: string }>["route"];
+/** Where a value was headed: an MCP URL to ask first, a code by one of the routes, or an agent's link. */
+type Via = "mcp" | "agent" | Extract<PairingInput, { readonly route: string }>["route"];
 
 const HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/iu;
 
@@ -239,11 +249,216 @@ export function WrappedSiteNote({
   );
 }
 
+/** Adds a computer, or renews one, through this page's connections. */
+function usePairComputer() {
+  const pair = useAtomCommand(connectPairing, { reportFailure: false });
+  const describe = useAtomCommand(describeEnvironment, { reportFailure: false });
+  const removeRoute = useAtomCommand(environmentCatalog.removeRoute, { reportFailure: false });
+  return async (input: Parameters<typeof pairComputer>[0]) => {
+    await awaitNetworkPermission(input.host);
+    return pairComputer(input, {
+      describe,
+      pair,
+      removeRoute,
+      saved: (environmentId) =>
+        appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId),
+    });
+  };
+}
+
+const causeDetail = (cause: unknown) =>
+  cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : "";
+
+/** Words what stopped a computer from being added. Each message names it and what to do there. */
+function useProblemText() {
+  const gt = useGT();
+  return async (
+    problem: PairingProblem,
+    at: {
+      readonly via: Via;
+      readonly host: string;
+      /** The computer's own name, once it has answered. */
+      readonly label: string | null;
+      readonly cause?: unknown;
+    },
+  ) => {
+    const host = new URL(at.host).host;
+    const name = at.label ?? host;
+    const here =
+      at.via === "code" || at.via === "this-computer" || addressRoute(at.host) === "this-computer";
+    switch (problem) {
+      case "unreachable":
+        if (at.via === "local") {
+          return (await networkAccessBlocked("local-network"))
+            ? gt`Chrome blocked this page from your local network, so it couldn't reach ${{ host }}. Allow local network access in the site settings next to the address bar, then try again.`
+            : gt`Couldn't reach ${{ host }} on your local network. Check that both computers are on the same network, open this page in Chrome and allow local network access when it asks. Or use T3 Connect or Tailscale.`;
+        }
+        if (here) {
+          if (isSafari(navigator.userAgent)) {
+            return gt`Safari won't let this page reach T3 Code at ${{ host }}. Open this page in Chrome instead.`;
+          }
+          if (await networkAccessBlocked("loopback-network")) {
+            return gt`Your browser blocked this page from reaching T3 Code on this computer. Allow it in the site settings next to the address bar, then try again.`;
+          }
+          if (at.via === "agent") {
+            return gt`Couldn't reach T3 Code at ${{ host }}, where your T3 agent's link leads. Make sure T3 Code is open there, then ask your agent for a new link.`;
+          }
+          return at.via === "code"
+            ? gt`Couldn't reach T3 Code on this computer. Make sure it's open, then try again. If it is, paste the whole link from Copy link instead of the code.`
+            : gt`Couldn't reach T3 Code on this computer at ${{ host }}. Make sure it's open, then try again.`;
+        }
+        switch (addressRoute(at.host)) {
+          case "connect":
+            return gt`Couldn't reach that computer through T3 Connect. Make sure T3 Code is open there with T3 Connect on, then try again.`;
+          case "tailscale":
+            return gt`Couldn't reach ${{ host }} over Tailscale. Make sure T3 Code is open there and Tailscale is on for both computers, then try again.`;
+          default:
+            return at.via === "mcp"
+              ? gt`Couldn't reach ${{ host }}. Check that you copied the MCP URL from T3 Code, and that T3 Code is open on that computer.`
+              : gt`Couldn't reach ${{ host }}. Check that you copied the link from T3 Code, and that T3 Code is open on that computer.`;
+        }
+      case "update-there":
+        // An agent's link may reach another computer through a tunnel, so loopback isn't always here.
+        return here && at.via !== "agent"
+          ? gt`T3 Code on this computer is too old for this page. Update it, then try again.`
+          : gt`T3 Code on ${{ name }} is too old for this page. Update it there, then try again.`;
+      case "update-page":
+        return gt`T3 Code on ${{ name }} is newer than this page can read yet. Reload the page, and if this stays, check back soon.`;
+      case "code-refused":
+        return at.via === "agent"
+          ? gt`${{ name }} didn't accept your T3 agent's link. A link works once and for a few minutes. Ask your agent for a new one.`
+          : at.via === "address"
+            ? gt`${{ name }} didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. On ${{ name }}, make a new link and paste its code right away.`
+            : at.via === "code"
+              ? gt`T3 Code on this computer didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. Make a new link in T3 Code here and paste it right away.`
+              : here
+                ? gt`T3 Code on this computer didn't accept that link. A link works once and for 5 minutes. Make a new one and paste it right away.`
+                : gt`${{ name }} didn't accept that link. A link works once and for 5 minutes. On ${{ name }}, make a new one and paste it right away.`;
+      case "clock":
+        return gt`This computer's clock and ${{ name }}'s don't match, so ${{ name }} turned the connection down. Turn on automatic date and time on both, then try again.`;
+      case "no-read-access":
+        return gt`That link from ${{ name }} doesn't let this page read anything. On ${{ name }}, make a new link with Read only and paste it.`;
+      case "saved-elsewhere":
+        return gt`${{ name }} is already saved in this browser through another address. Remove it with the × next to its name, then paste this again.`;
+      case "host-error":
+        return gt`T3 Code on ${{ name }} ran into an error. Make a new link there and try again. If it keeps happening, restart T3 Code there.`;
+      case "unknown":
+        return gt`Couldn't connect to ${{ name }}: ${{ detail: causeDetail(at.cause) }} Make a new link there and try again.`;
+    }
+  };
+}
+
+/**
+ * Connects a link the visitor's T3 agent gave. The only link, with nothing read yet, is for this
+ * computer however it is addressed; among several, each is taken as given.
+ */
+export function useConnectAgentLink({ only }: { readonly only: boolean }) {
+  const gt = useGT();
+  const pairComputer = usePairComputer();
+  const problemText = useProblemText();
+  return async (link: string): Promise<AgentLinkResult> => {
+    const input = readPairingInput(link, { adding: !only, address: null });
+    if (input === null || !("host" in input)) {
+      return {
+        label: null,
+        error: gt`Your T3 agent gave a link this page can't read. Ask it for a new one.`,
+      };
+    }
+    const outcome = await pairComputer(input);
+    if (outcome.kind === "interrupted") {
+      return { label: null, error: gt`Connecting was interrupted. Try again.` };
+    }
+    if (outcome.kind !== "failed") return { label: outcome.label, error: null };
+    const { problem, label, cause } = outcome;
+    return {
+      label,
+      error: await problemText(problem, { via: "agent", host: input.host, label, cause }),
+    };
+  };
+}
+
 export interface WrappedSiteMachine {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   /** T3 Code there no longer accepts this browser's link. */
   readonly refused: boolean;
+  /** When it last reported, as ISO text, while the story uses that because it can't be reached. */
+  readonly cachedAt: string | null;
+}
+
+/** Points out computers the visitor uses that the story isn't read from, by name if it knows them. */
+function MachinesTip({ missing }: { readonly missing: MissingMachines }) {
+  const locale = useLocale();
+  const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(missing.names);
+  return (
+    <span data-site-machines-tip="" className="flex w-fit max-w-full gap-2.5 py-2.5 ps-3 pe-4">
+      <LaptopIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-(--w-accent)" />
+      <span className="flex flex-col gap-0.5 text-xs leading-snug">
+        <span className="font-medium text-(--w-fg)">
+          {missing.names.length > 0 ? (
+            <T>
+              You also use T3 Code on <Var>{names}</Var>.
+            </T>
+          ) : missing.unnamed > 0 ? (
+            <T>Some of your work involves a computer that isn't here.</T>
+          ) : (
+            <T>Use T3 Code on other computers too?</T>
+          )}
+        </span>
+        <span className="text-(--w-muted)">
+          <T>Add each one. Your stats only include the computers below.</T>
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** One computer's name, and what is wrong when it can't be read live. */
+function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
+  const gt = useGT();
+  const momentLabel = useMomentLabel();
+  const { label, refused, cachedAt } = machine;
+  if (!refused && cachedAt === null) return label;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            aria-label={
+              cachedAt === null
+                ? gt`${{ label }} no longer accepts this browser's link`
+                : gt`${{ label }}, as of ${{ date: momentLabel(cachedAt) }}`
+            }
+            className="flex items-center gap-1.5"
+          />
+        }
+      >
+        {refused ? (
+          <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
+        ) : (
+          <HistoryIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
+        )}
+        {label}
+        {cachedAt === null ? null : (
+          <span data-site-machine-cached="">
+            <T>
+              As of <Var>{momentLabel(cachedAt)}</Var>
+            </T>
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipPopup side="bottom">
+        {cachedAt === null ? (
+          <T>It no longer accepts this browser's link. Add it again with a new one.</T>
+        ) : refused ? (
+          <T>It no longer accepts this browser's link, so this is what it last reported.</T>
+        ) : (
+          <T>It can't be reached right now, so this is what it last reported.</T>
+        )}
+      </TooltipPopup>
+    </Tooltip>
+  );
 }
 
 /**
@@ -252,72 +467,57 @@ export interface WrappedSiteMachine {
  */
 export function WrappedSiteMachines({
   machines,
+  missing,
   onAdd,
   onRemove,
   addRef,
 }: {
   readonly machines: readonly WrappedSiteMachine[];
+  readonly missing: MissingMachines;
   readonly onAdd: () => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
   readonly addRef?: Ref<HTMLButtonElement>;
 }) {
   const gt = useGT();
+  const stale = machines.some(({ refused, cachedAt }) => refused || cachedAt !== null);
   return (
     <span className="flex flex-col">
-      <span data-site-machines-tip="" className="flex w-fit max-w-full gap-2.5 py-2.5 ps-3 pe-4">
-        <LaptopIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-(--w-accent)" />
-        <span className="flex flex-col gap-0.5 text-xs leading-snug">
-          <span className="font-medium text-(--w-fg)">
-            <T>Use T3 Code on other computers too?</T>
-          </span>
-          <span className="text-(--w-muted)">
-            <T>Add each one. Your stats only include the computers below.</T>
-          </span>
-        </span>
-      </span>
+      <MachinesTip missing={missing} />
       <span
         role="list"
         aria-label={gt`Computers`}
         className="mt-2.5 flex flex-wrap items-center gap-1.5"
       >
-        {machines.map(({ environmentId, label, refused }) => (
+        {machines.map((machine) => (
           <span
-            key={environmentId}
+            key={machine.environmentId}
             role="listitem"
-            data-site-machine={refused ? "refused" : ""}
+            data-site-machine={machine.refused || machine.cachedAt !== null ? "stale" : ""}
             className="font-mono text-2xs"
           >
-            {refused ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span
-                      tabIndex={0}
-                      aria-label={gt`${{ label }} no longer accepts this browser's link`}
-                      className="flex items-center gap-1.5"
-                    />
-                  }
-                >
-                  <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
-                  {label}
-                </TooltipTrigger>
-                <TooltipPopup side="bottom">
-                  <T>It no longer accepts this browser's link. Add it again with a new one.</T>
-                </TooltipPopup>
-              </Tooltip>
-            ) : (
-              label
-            )}
+            <MachineName machine={machine} />
             <button
               type="button"
-              aria-label={gt`Remove ${{ label }}`}
+              aria-label={gt`Remove ${{ label: machine.label }}`}
               data-site-machine-remove=""
-              onClick={() => onRemove(environmentId)}
+              onClick={() => onRemove(machine.environmentId)}
             >
               <XIcon aria-hidden="true" />
             </button>
           </span>
         ))}
+        {stale ? (
+          <a
+            data-site-machine-add=""
+            className="font-mono text-2xs"
+            href={agentSetupLink(window.location.origin)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <RefreshCwIcon aria-hidden="true" />
+            <T>Refresh with T3 agent</T>
+          </a>
+        ) : null}
         <button
           ref={addRef}
           type="button"
@@ -331,6 +531,30 @@ export function WrappedSiteMachines({
       </span>
       <WrappedSiteNote computers={machines.length} className="mt-5 text-(--w-faint)" />
     </span>
+  );
+}
+
+/** Said before anything is tried: in Safari, no local address can work from this page. */
+function SafariNotice() {
+  return (
+    <div
+      role="note"
+      data-site-machines-tip=""
+      className="mb-5 flex w-fit max-w-full gap-2.5 py-2.5 ps-3 pe-4"
+    >
+      <TriangleAlertIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-(--w-accent)" />
+      <div className="flex flex-col gap-0.5 text-xs leading-snug">
+        <p className="font-medium text-(--w-fg)">
+          <T>Safari blocks this page from T3 Code on your computer.</T>
+        </p>
+        <p className="max-w-[52ch] text-pretty text-(--w-muted)">
+          <T>
+            Open it in Chrome instead. Safari doesn't let secure sites reach local addresses like
+            127.0.0.1. Links from T3 Connect or Tailscale HTTPS still work here.
+          </T>
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -373,34 +597,38 @@ interface Progress {
 }
 
 /**
- * The site's cover action. It opens on one quiet step, Get started, and shows the walkthrough and
- * the field only when asked, in place. Both states stay mounted so either way crossfades and can
- * turn back mid-way; the cover glides its layout and its sky to match (see WrappedPage).
+ * The site's cover action. It opens on one quiet choice, whether to ask a T3 agent, and shows the
+ * walkthrough and the field only when asked, in place. Both states stay mounted so either way
+ * crossfades and can turn back mid-way; the cover glides its layout and its sky to match (see
+ * WrappedPage).
  */
 export function WrappedSetupPanel({
   open,
   onOpenChange,
   reconnect = false,
-  connected,
-  onPaired,
+  adding = false,
+  onDone,
+  agentLinks,
+  agentFailures,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** This browser's saved link stopped working, so setup is about making a new one. */
   readonly reconnect?: boolean;
-  /**
-   * Set when adding another computer: the names of those already read, by environment. The steps
-   * open straight away, and closing them ends the adding.
-   */
-  readonly connected?: ReadonlyMap<EnvironmentId, string>;
-  readonly onPaired?: (environmentId: EnvironmentId) => void;
+  /** Other computers are already read, so this is about one more. */
+  readonly adding?: boolean;
+  /** A computer was added, or adding one was called off. */
+  readonly onDone: () => void;
+  /** The T3 agent's links connecting now, which take the choice's place. */
+  readonly agentLinks: readonly AgentLink[];
+  /** Why some of the agent's links didn't work, if any didn't. */
+  readonly agentFailures: ReactNode;
 }) {
-  const adding = connected !== undefined;
   const [route, setRoute] = useState<Route>("connect");
   const clip = adding ? ROUTE_CLIPS[route] : THIS_COMPUTER_CLIP;
   const gt = useGT();
-  const pair = useAtomCommand(connectPairing, { reportFailure: false });
-  const describe = useAtomCommand(describeEnvironment, { reportFailure: false });
+  const pairComputer = usePairComputer();
+  const problemText = useProblemText();
   const video = useRef<HTMLVideoElement>(null);
   const lastTime = useRef(0);
   const reduceMotion =
@@ -415,6 +643,8 @@ export function WrappedSetupPanel({
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const connecting = agentLinks.length > 0;
+  const safari = isSafari(navigator.userAgent);
 
   // Each step is named for the control to click; the caption spells out the whole instruction,
   // with the names of the controls lit so they match what the clip shows.
@@ -641,120 +871,38 @@ export function WrappedSetupPanel({
       ? gt`That MCP URL is for ${{ label }}, which is already added. On the other computer, make sure Sharing & access is showing that computer, not ${{ label }}, then copy its MCP URL.`
       : gt`That link is for ${{ label }}, which is already added. On the other computer, make sure Sharing & access is showing that computer, not ${{ label }}, then make the link.`;
 
-  const problemError = async (
-    problem: PairingProblem,
-    at: {
-      readonly via: Via;
-      readonly host: string;
-      /** The computer's own name, once it has answered. */
-      readonly label: string | null;
-      readonly detail?: string;
-    },
-  ) => {
-    const host = new URL(at.host).host;
-    const name = at.label ?? host;
-    const here =
-      at.via === "code" ||
-      at.via === "this-computer" ||
-      addressRoute(at.host) === "this-computer";
-    switch (problem) {
-      case "unreachable":
-        if (at.via === "local") {
-          return (await networkAccessBlocked("local-network"))
-            ? gt`Chrome blocked this page from your local network, so it couldn't reach ${{ host }}. Allow local network access in the site settings next to the address bar, then try again.`
-            : gt`Couldn't reach ${{ host }} on your local network. Check that both computers are on the same network, open this page in Chrome and allow local network access when it asks. Or use T3 Connect or Tailscale.`;
-        }
-        if (here) {
-          if (await networkAccessBlocked("loopback-network")) {
-            return gt`Your browser blocked this page from reaching T3 Code on this computer. Allow it in the site settings next to the address bar, then try again.`;
-          }
-          return at.via === "code"
-            ? gt`Couldn't reach T3 Code on this computer. Make sure it's open, then try again. If it is, paste the whole link from Copy link instead of the code.`
-            : gt`Couldn't reach T3 Code on this computer at ${{ host }}. Make sure it's open, then try again.`;
-        }
-        switch (addressRoute(at.host)) {
-          case "connect":
-            return gt`Couldn't reach that computer through T3 Connect. Make sure T3 Code is open there with T3 Connect on, then try again.`;
-          case "tailscale":
-            return gt`Couldn't reach ${{ host }} over Tailscale. Make sure T3 Code is open there and Tailscale is on for both computers, then try again.`;
-          default:
-            return at.via === "mcp"
-              ? gt`Couldn't reach ${{ host }}. Check that you copied the MCP URL from T3 Code, and that T3 Code is open on that computer.`
-              : gt`Couldn't reach ${{ host }}. Check that you copied the link from T3 Code, and that T3 Code is open on that computer.`;
-        }
-      case "update-there":
-        return here
-          ? gt`T3 Code on this computer is too old for this page. Update it, then try again.`
-          : gt`T3 Code on ${{ name }} is too old for this page. Update it there, then try again.`;
-      case "update-page":
-        return gt`T3 Code on ${{ name }} is newer than this page can read yet. Reload the page, and if this stays, check back soon.`;
-      case "code-refused":
-        return at.via === "address"
-          ? gt`${{ name }} didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. On ${{ name }}, make a new link and paste its code right away.`
-          : at.via === "code"
-            ? gt`T3 Code on this computer didn't accept that code. A code works once, for 5 minutes, and only on the computer that made it. Make a new link in T3 Code here and paste it right away.`
-            : here
-              ? gt`T3 Code on this computer didn't accept that link. A link works once and for 5 minutes. Make a new one and paste it right away.`
-              : gt`${{ name }} didn't accept that link. A link works once and for 5 minutes. On ${{ name }}, make a new one and paste it right away.`;
-      case "clock":
-        return gt`This computer's clock and ${{ name }}'s don't match, so ${{ name }} turned the connection down. Turn on automatic date and time on both, then try again.`;
-      case "no-read-access":
-        return gt`That link from ${{ name }} doesn't let this page read anything. On ${{ name }}, make a new link with Read only and paste it.`;
-      case "saved-elsewhere":
-        return gt`${{ name }} is already saved in this browser through another address. Remove it with the × next to its name, then paste this again.`;
-      case "host-error":
-        return gt`T3 Code on ${{ name }} ran into an error. Make a new link there and try again. If it keeps happening, restart T3 Code there.`;
-      case "unknown":
-        return gt`Couldn't connect to ${{ name }}: ${{ detail: at.detail ?? "" }} Make a new link there and try again.`;
-    }
-  };
-
   /** Reads the field and acts on it, returning what to say if that failed. */
   const connect = async (input: Exclude<PairingInput, { readonly plainAddress: string }>) => {
     const via: Via = "address" in input ? "mcp" : input.route;
     const host = "address" in input ? input.address : input.host;
     const bareCode = adding && via === "code";
-    await awaitNetworkPermission(host);
-    // Asked first, so a wrong address or a computer already added is named before a code is spent.
-    const described = await describe({ host });
-    if (described._tag === "Failure") {
-      if (isAtomCommandInterrupted(described)) return null;
-      if (bareCode) return bareCodeError(false);
-      return problemError("unreachable", { via, host, label: null });
-    }
-    const { environmentId, label, orchestrationProtocolVersion } = described.value;
-    if (connected?.has(environmentId)) {
-      return bareCode ? bareCodeError(true) : alreadyAddedError(label, via);
-    }
-    const outdated = versionProblem(orchestrationProtocolVersion);
-    if (outdated !== null) return problemError(outdated, { via, host, label });
-    if ("address" in input) {
-      setAddress({ origin: input.address, label });
-      setLink("");
-      field.current?.focus({ preventScroll: true });
-      return null;
-    }
-    const result = await pair({
-      host: input.host,
-      pairingCode: input.pairingCode,
-      scopes: WRAPPED_SCOPES,
-    });
-    if (result._tag === "Success") {
-      // The same machine keeps its one identity over every link, so pairing it again adds nothing.
-      const addedLabel = connected?.get(result.value);
-      if (addedLabel !== undefined) return alreadyAddedError(addedLabel, via);
-      onPaired?.(result.value);
-      return null;
-    }
-    if (isAtomCommandInterrupted(result)) return null;
-    if (bareCode) return bareCodeError(false);
-    const cause = squashAtomCommandFailure(result);
-    return problemError(pairingProblem(cause), {
-      via,
+    const outcome = await pairComputer({
       host,
-      label,
-      detail: cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : "",
+      pairingCode: "address" in input ? null : input.pairingCode,
     });
+    switch (outcome.kind) {
+      case "interrupted":
+        return null;
+      case "already-connected":
+        if (adding) return bareCode ? bareCodeError(true) : alreadyAddedError(outcome.label, via);
+        onDone();
+        return null;
+      case "answered":
+        setAddress({ origin: host, label: outcome.label });
+        setLink("");
+        field.current?.focus({ preventScroll: true });
+        return null;
+      case "paired":
+        onDone();
+        return null;
+      case "failed": {
+        const { problem, label, cause } = outcome;
+        if (bareCode && problem !== "update-there" && problem !== "update-page") {
+          return bareCodeError(false);
+        }
+        return problemText(problem, { via, host, label, cause });
+      }
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -796,6 +944,10 @@ export function WrappedSetupPanel({
   const closeSteps = () => {
     video.current?.pause();
     setAddress(null);
+    if (adding) {
+      onDone();
+      return;
+    }
     onOpenChange(false);
     requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
@@ -806,30 +958,55 @@ export function WrappedSetupPanel({
       data-open={open || undefined}
       className="relative isolate w-[34rem] max-w-[calc(100vw-3rem)]"
       onKeyDown={(event) => {
-        if (!open || event.key !== "Escape") return;
+        if (connecting || !(open || adding) || event.key !== "Escape") return;
         event.preventDefault();
         closeSteps();
       }}
     >
       <div aria-hidden="true" data-setup-veil="" style={VEIL} />
       <div className="relative">
+        {safari ? <SafariNotice /> : null}
         <div data-setup-state={open ? "hidden" : "shown"} inert={open || undefined}>
-          <p
-            data-setup-item=""
-            className="max-w-[34ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg"
-          >
-            {reconnect ? (
-              <T>T3 Code no longer accepts this browser's link. Make a new one to see your year.</T>
-            ) : (
-              <T>Connect T3 Code on this computer to see it. It takes about a minute.</T>
-            )}
-          </p>
-          <WrappedButton ref={opener} data-setup-item="" className="mt-7" onClick={openSteps}>
-            {reconnect ? <T>Reconnect</T> : <T>Get started</T>}
-            <WrappedNudge>
-              <ArrowRightIcon className="rtl:rotate-180" />
-            </WrappedNudge>
-          </WrappedButton>
+          {connecting ? (
+            <WrappedAgentProgress links={agentLinks} />
+          ) : (
+            <>
+              <p
+                data-setup-item=""
+                className="max-w-[34ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg"
+              >
+                {adding ? (
+                  <T>Your T3 agent can add your other computers for you. Or add one yourself.</T>
+                ) : reconnect ? (
+                  <T>
+                    T3 Code no longer accepts this browser's link. Make a new one to see your year.
+                  </T>
+                ) : (
+                  <T>Your T3 agent can connect your computers for you. Or set it up yourself.</T>
+                )}
+              </p>
+              <div data-setup-item="" className="mt-7 flex flex-wrap items-center gap-3">
+                <WrappedAgentSetupLink />
+                <WrappedButton ref={opener} look="quiet" autoFocus={adding} onClick={openSteps}>
+                  {adding ? (
+                    <T>Add one yourself</T>
+                  ) : reconnect ? (
+                    <T>Reconnect</T>
+                  ) : (
+                    <T>Set it up yourself</T>
+                  )}
+                  <WrappedNudge>
+                    <ArrowRightIcon className="rtl:rotate-180" />
+                  </WrappedNudge>
+                </WrappedButton>
+                {adding ? (
+                  <WrappedButton look="quiet" onClick={onDone}>
+                    <T>Cancel</T>
+                  </WrappedButton>
+                ) : null}
+              </div>
+            </>
+          )}
         </div>
 
         <div data-setup-state={open ? "shown" : "hidden"} inert={open ? undefined : true}>
@@ -1017,7 +1194,6 @@ export function WrappedSetupPanel({
           <form data-setup-item="support" className="mt-6 flex gap-2" onSubmit={submit}>
             <WrappedField
               ref={field}
-              autoFocus={adding}
               className="min-w-0 flex-1"
               aria-label={gt`Pairing code or link`}
               placeholder={
@@ -1066,7 +1242,9 @@ export function WrappedSetupPanel({
         </p>
       ) : (
         <p data-wrapped-glide="fade" className={cn("px-0.5", open ? "mt-3" : "mt-5")}>
-          {address !== null ? (
+          {!open && agentFailures !== null ? (
+            agentFailures
+          ) : address !== null ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               <T>
                 Connecting to{" "}
@@ -1086,12 +1264,13 @@ export function WrappedSetupPanel({
                 <T>Change</T>
               </button>
             </span>
-          ) : adding ? (
+          ) : adding && open ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               {route === "connect" ? (
                 <T>
-                  Turn on <strong>T3 Connect</strong> there. Paste its <strong>MCP URL</strong>{" "}
-                  first, then its code.
+                  Turn on <strong>T3 Connect</strong> there. In T3 Code here too? Copy its MCP URL
+                  in <strong>Settings › Connections</strong>, then a Read only code in{" "}
+                  <strong>Sharing & access</strong>, <strong>Showing access for</strong> it.
                 </T>
               ) : route === "tailscale" ? (
                 <T>
@@ -1106,7 +1285,7 @@ export function WrappedSetupPanel({
               )}
             </span>
           ) : (
-            <WrappedSiteNote />
+            <WrappedSiteNote computers={adding || agentLinks.length > 1 ? 2 : 1} />
           )}
         </p>
       )}

@@ -14,6 +14,7 @@ import {
   CircleArrowUpIcon,
   KeyRoundIcon,
   FileWarningIcon,
+  HistoryIcon,
   RefreshCwIcon,
   MessagesSquareIcon,
   Volume2Icon,
@@ -36,8 +37,9 @@ import {
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
+import { useLinkedMachines } from "../../state/linkedMachines";
 import { environmentPresentations } from "../../state/presentation";
-import { useUsage, type UsageView } from "../../state/usage";
+import { mergeAnsweredUsage, useUsage, type UsageView } from "../../state/usage";
 import { useWrappedHistory, type EnvironmentWrappedHistory } from "../../state/wrappedHistory";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
 import { T3Wordmark } from "../T3Wordmark";
@@ -48,7 +50,7 @@ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import type { BackdropItem } from "./wrappedBackdrop.worker";
 import { backdropKey, WrappedBackdropSession, type BackdropBitmaps } from "./wrappedBackdropClient";
 import { clearDitherCache } from "./wrappedDither";
-import { useWrappedLabels } from "./wrappedLabels";
+import { useMomentLabel, useWrappedLabels } from "./wrappedLabels";
 import {
   ALL_SCENE_IDS,
   SCENE_TONE,
@@ -62,6 +64,13 @@ import { toneStyle, type Tone } from "./wrappedTones";
 import { WrappedButton, WrappedNudge } from "./WrappedControls";
 import { createWrappedMusic, usePageVisible, useWrappedMusicMuted } from "./wrappedMusic";
 import { saveWrappedCard } from "./wrappedShare";
+import {
+  missingMachines,
+  snapshotsToSave,
+  withSnapshots,
+  type MissingMachines,
+  type WrappedSnapshot,
+} from "./wrappedSnapshots";
 import {
   EMPTY_WRAPPED_STATS,
   activityGaps,
@@ -183,6 +192,7 @@ interface Story {
 
 const GAP_ICON = {
   unreported: UnplugIcon,
+  snapshot: HistoryIcon,
   outdated: CircleArrowUpIcon,
   access: KeyRoundIcon,
   unread: FileWarningIcon,
@@ -212,22 +222,30 @@ function GapMark({ gap }: { readonly gap: WrappedGap }) {
   );
 }
 
+/** Nothing is missing: every gap is a machine read from what it last reported. */
+const onlySnapshots = (gaps: readonly WrappedGap[]) =>
+  gaps.every(({ kind }) => kind === "snapshot");
+
 function WrappedGapNote({ gaps }: { readonly gaps: readonly WrappedGap[] }) {
   const gt = useGT();
+  const momentLabel = useMomentLabel();
   const name = (gap: WrappedGap) =>
     "machine" in gap ? gap.machine : PROVIDER_PRESENTATION[gap.provider].label;
   const status = (gap: WrappedGap) =>
-    ({
-      unreported: gt`Didn't report`,
-      outdated: gt`Needs an update`,
-      access: gt`Needs access`,
-      unread: gt`Some logs unreadable`,
-      refreshing: gt`Still reading`,
-      threads: gt`Some threads missing`,
-    })[gap.kind];
+    gap.kind === "snapshot"
+      ? gt`Using snapshot from ${{ date: momentLabel(gap.savedAt) }}`
+      : {
+          unreported: gt`Didn't report`,
+          outdated: gt`Needs an update`,
+          access: gt`Needs access`,
+          unread: gt`Some logs unreadable`,
+          refreshing: gt`Still reading`,
+          threads: gt`Some threads missing`,
+        }[gap.kind];
   const fix = (gap: WrappedGap) =>
     ({
       unreported: gt`Open T3 Code on it, then reload.`,
+      snapshot: gt`It can't be reached right now. Open T3 Code on it, or refresh it with your T3 agent.`,
       outdated: gt`Update T3 Code on it, then reload.`,
       access: gt`Allow access when T3 Code asks.`,
       unread: gt`Check that T3 Code can read its log folder.`,
@@ -240,10 +258,18 @@ function WrappedGapNote({ gaps }: { readonly gaps: readonly WrappedGap[] }) {
         <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-(--w-accent)" />
         <div className="min-w-0">
           <h2 id="wrapped-gaps" className="text-sm font-semibold text-(--w-fg)">
-            <T>Some activity is missing</T>
+            {onlySnapshots(gaps) ? (
+              <T>Some activity is from earlier</T>
+            ) : (
+              <T>Some activity is missing</T>
+            )}
           </h2>
           <p className="mt-0.5 text-xs text-pretty text-(--w-fg)/60">
-            <T>Your story may undercount the year until these are fixed.</T>
+            {onlySnapshots(gaps) ? (
+              <T>Your story uses what these computers last reported.</T>
+            ) : (
+              <T>Your story may undercount the year until these are fixed.</T>
+            )}
           </p>
         </div>
       </header>
@@ -281,6 +307,7 @@ function WrappedStory({
   live,
   pending,
   unreachable,
+  coverage,
   years,
   year,
   onYearChange,
@@ -290,6 +317,7 @@ function WrappedStory({
   pending: boolean;
   /** Nothing answered, so an empty year means nothing about the reader's activity. */
   unreachable: boolean;
+  coverage: WrappedCoverage;
   years: readonly number[];
   year: number;
   onYearChange: (year: number) => void;
@@ -475,7 +503,12 @@ function WrappedStory({
 
   const { badge, summary } = labels;
   // A complete read needs no note; a gap stays up for the whole story.
-  const source = current.gaps.length > 0 ? gt`Some activity missing` : null;
+  const source =
+    current.gaps.length === 0
+      ? null
+      : onlySnapshots(current.gaps)
+        ? gt`Some activity is from earlier`
+        : gt`Some activity missing`;
   const visibleSource =
     story || live ? source : pending ? gt`Checking your activity` : gt`No recorded activity yet`;
 
@@ -649,7 +682,7 @@ function WrappedStory({
   );
 
   const introFootnote = standalone ? (
-    standalone.coverNote
+    standalone.coverNote(coverage)
   ) : (
     <T>
       Made from your own threads and usage, right here. Nothing is uploaded, and no one sees it
@@ -1029,25 +1062,51 @@ function WrappedPageContent({
     const phase = presentations.get(environmentId)?.connection.phase;
     return phase === "available" || phase === "connecting" || phase === "connected";
   };
-  const ready =
-    !history.some(({ environmentId, isPending }) => isPending && waitsOn(environmentId)) &&
-    !usage.environments.some(
-      ({ environmentId, isPending, summary, error }) =>
-        waitsOn(environmentId) && (isPending || (summary === null && error === null)),
-    );
+  const waiting = new Set(
+    [
+      ...history.filter(({ isPending }) => isPending),
+      ...usage.environments.filter(
+        ({ isPending, summary, error }) => isPending || (summary === null && error === null),
+      ),
+    ]
+      .map(({ environmentId }) => environmentId)
+      .filter(waitsOn),
+  );
+
+  const cache = standalone?.snapshots;
+  const saved = cache?.saved?.get(year) ?? NO_SNAPSHOTS;
+  const reads = withSnapshots(
+    { usage: usage.environments, history, projects },
+    saved,
+    (environmentId) => waiting.has(environmentId),
+  );
+  // Until this browser's copies are read, a machine that can't answer isn't known to be missing.
+  const ready = waiting.size === 0 && (cache === undefined || cache.saved !== null);
+
+  const saveSnapshot = cache?.save;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps each live read in this browser's database
+  useEffect(() => {
+    if (saveSnapshot === undefined) return;
+    const current = { usage: usage.environments, history, projects };
+    for (const snapshot of snapshotsToSave(year, current, saved, new Date())) {
+      saveSnapshot(snapshot);
+    }
+  }, [saveSnapshot, year, usage.environments, history, projects, saved]);
 
   let live: Story | null = null;
   if (ready) {
-    const threads = wrappedThreadInputs(history, projects);
+    const merged = reads.cachedAt.size === 0 ? usage.merged : mergeAnsweredUsage(reads.usage);
+    const threads = wrappedThreadInputs(reads.history, reads.projects);
     const stats = wrappedStats(
-      { ...usage.merged, cacheSavingsUsd: usage.merged.costQuality.cacheSavingsUsd },
+      { ...merged, cacheSavingsUsd: merged.costQuality.cacheSavingsUsd },
       threads,
       year,
     );
     const gaps = activityGaps({
-      environments: usage.environments,
-      contractMismatches: usage.merged.contractMismatches,
-      history,
+      environments: reads.usage,
+      contractMismatches: merged.contractMismatches,
+      history: reads.history,
+      cachedAt: reads.cachedAt,
     });
     if (stats.totalTokens > 0 || stats.threads > 0) {
       live = {
@@ -1058,6 +1117,12 @@ function WrappedPageContent({
       };
     }
   }
+
+  const linked = useLinkedMachines();
+  const coverage: WrappedCoverage = {
+    cachedAt: reads.cachedAt,
+    missing: missingMachines(new Set(presentations.keys()), linked, reads.history),
+  };
 
   const accessPrompts: UsageAccessPrompt[] = usage.environments.flatMap((environment) =>
     environment.accessRequests.map((request) => ({
@@ -1073,10 +1138,8 @@ function WrappedPageContent({
       <WrappedStory
         live={live}
         pending={!ready}
-        unreachable={
-          usage.environments.length > 0 &&
-          usage.environments.every(({ summary }) => summary === null)
-        }
+        unreachable={reads.usage.length > 0 && reads.usage.every(({ summary }) => summary === null)}
+        coverage={coverage}
         years={years}
         year={year}
         onYearChange={onYearChange}
@@ -1089,16 +1152,31 @@ function WrappedPageContent({
   );
 }
 
+const NO_SNAPSHOTS: ReadonlyMap<EnvironmentId, WrappedSnapshot> = new Map();
+
+/** Which computers the story is read from, beyond the ones answering now. */
+export interface WrappedCoverage {
+  /** When each computer read from an earlier snapshot was last reached, as ISO text. */
+  readonly cachedAt: ReadonlyMap<EnvironmentId, string>;
+  readonly missing: MissingMachines;
+}
+
 /** For a build hosted outside the app: the cover gets its own action and small print, and no close. */
 export interface WrappedStandalone {
   /** Replaces the cover's small print; null leaves none. */
-  readonly coverNote: ReactNode;
+  readonly coverNote: (coverage: WrappedCoverage) => ReactNode;
   /** Replaces the Start button while set. */
   readonly coverAction: ReactNode | null;
   /** The setup steps are open, so the cover's sky frames the walkthrough clip. */
   readonly walkthrough?: boolean;
   /** The page's small print, in the bottom bar while the cover shows; chapter controls take over after. */
   readonly coverFooter?: ReactNode;
+  /** What computers last reported, for when one can't be reached. */
+  readonly snapshots?: {
+    /** By year, then computer; null until read. */
+    readonly saved: ReadonlyMap<number, ReadonlyMap<EnvironmentId, WrappedSnapshot>> | null;
+    readonly save: (snapshot: WrappedSnapshot) => void;
+  };
 }
 
 export function WrappedPage({ standalone }: { readonly standalone?: WrappedStandalone } = {}) {
