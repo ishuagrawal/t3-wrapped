@@ -1,0 +1,916 @@
+/*
+ * Wrapped is one trip through space. Every chapter transition runs strictly on the GPU compositor
+ * (transform and opacity only, with zero inherited @property transitions), so swiping between
+ * chapters never triggers per-frame style recalculations or repaints.
+ */
+
+[data-wrapped-tone] {
+  --w-muted: color-mix(in oklab, var(--w-fg) 72%, transparent);
+  --w-faint: color-mix(in oklab, var(--w-fg) 48%, transparent);
+  --w-line: color-mix(in oklab, var(--w-fg) 16%, transparent);
+  --w-line-strong: color-mix(in oklab, var(--w-fg) 28%, transparent);
+  --w-panel: color-mix(in oklab, var(--w-fg) 10%, transparent);
+  --w-accent-soft: color-mix(in oklab, var(--w-accent) 22%, transparent);
+  --w-glow: color-mix(in oklab, var(--w-accent) 30%, transparent);
+  --wp-lime: #d2ff4d;
+  --wp-violet: #6f4bff;
+  --wp-coral: #ff5a36;
+  --wp-sun: #ffd25c;
+  --wp-pink: #ff6fc8;
+  --wp-mint: #5df2b6;
+  --wp-sky: #7cc4ff;
+  --wp-peach: #ffb38a;
+  --wp-night: #0b0b0e;
+  --wp-paper: #fbf4e6;
+  --wp-ink: #17130a;
+  color: var(--w-fg);
+}
+
+/* Light gathers around the picture, under the nebula, in the chapter's own color. */
+[data-wrapped-sky] {
+  --w-sky-x: 72%;
+  /* Key numbers in copy; a filled chip points it at its own ink. */
+  --w-stat: var(--w-accent);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--w-bg);
+}
+
+[data-wrapped-sky]:dir(rtl) {
+  --w-sky-x: 28%;
+}
+
+/* Sky background layers cross-fade via compositor opacity instead of animating CSS variables. */
+[data-wrapped-sky-layer] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: var(--w-bg);
+  background-image: radial-gradient(
+    ellipse 55% 60% at var(--w-sky-x) 55%,
+    color-mix(in oklab, var(--w-bg-2) 22%, transparent),
+    transparent 72%
+  );
+}
+
+/* Chapters sit above the sky's film grain; the nebula and grain stay behind them. */
+[data-wrapped-stage] {
+  position: relative;
+  z-index: 2;
+  contain: layout style;
+}
+
+[data-wrapped-stage="leave"] {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Freeze child motion on the outgoing chapter so it glides away settled instead of re-entering. */
+[data-wrapped-stage="leave"] * {
+  animation: none !important;
+}
+
+/*
+ * The receipt is paper inside a dark page, where `dark:` still matches, so its logos are pinned to
+ * their light-theme inks. Without this a black-and-white logo prints white on the paper.
+ */
+[data-wrapped-paper-mark] [data-provider-package-icon] {
+  fill: var(--icon-light);
+}
+
+[data-wrapped-paper-mark] [data-provider-package-icon] [data-icon-detail] {
+  fill: var(--path-light);
+}
+
+/*
+ * The nebula shows at its drawn size (`--bw` × `--bh`), a whole number of screen pixels per dot,
+ * centred on the stage frame. Stretched to the stage it would size dots unevenly and band the
+ * dither. Fixed against the frame (the shell contains paint), a chapter that scrolls passes over
+ * it instead of stretching it. It overhangs the stage by more than it moves
+ * (`OVERHANG_X` / `OVERHANG_Y` in art/scenery.ts), so a gliding layer never shows an edge.
+ */
+[data-wrapped-backdrop] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: var(--bw);
+  height: var(--bh);
+  margin: calc(var(--bh) / -2) 0 0 calc(var(--bw) / -2);
+  pointer-events: none;
+  contain: strict;
+}
+
+[data-wrapped-backdrop]:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+/* Farther layers drift less as chapters pass: the veil, then the bright cloud, then the set. */
+[data-wrapped-layer] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+
+[data-wrapped-layer="veil"] {
+  --depth: 0.45;
+}
+
+[data-wrapped-layer="bright"] {
+  --depth: 1;
+}
+
+/* Sets stand in front of the nebula, so they drift past fastest. */
+[data-wrapped-layer="set"] {
+  --depth: 1.25;
+}
+
+/* A soft dimmer behind the words, a backstop for whatever the stop paints there. */
+[data-wrapped-scrim] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  --w-scrim: color-mix(in oklab, var(--w-bg) var(--scrim, 64%), transparent);
+  background: radial-gradient(ellipse 44% 50% at 23% 50%, var(--w-scrim), transparent);
+}
+
+[data-wrapped-scrim="stack"] {
+  background: radial-gradient(ellipse 50% 34% at 28% 29%, var(--w-scrim), transparent);
+}
+
+[data-wrapped-scrim="center"] {
+  background: radial-gradient(ellipse 54% 44% at 50% 44%, var(--w-scrim), transparent);
+}
+
+[data-wrapped-scrim]:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+/* Narrow layouts stack the words over the picture, so the dimmer moves to the top. */
+@media (width < 64rem) {
+  [data-wrapped-scrim] {
+    background: radial-gradient(ellipse 90% 40% at 40% 26%, var(--w-scrim), transparent);
+  }
+}
+
+/* Small HTML labels over pictures get a halo of the sky's color so they read over the nebula. */
+[data-wrapped-halo] {
+  text-shadow:
+    0 0 3px var(--w-bg),
+    0 0 8px var(--w-bg);
+}
+
+/* Dithered art: a small canvas scaled up with hard pixel edges. */
+[data-wrapped-dither],
+[data-wrapped-dither] > canvas {
+  image-rendering: pixelated;
+}
+
+/* The frame stays dark around the sky, and is what the nebula is fixed against. */
+[data-wrapped-shell] {
+  contain: paint;
+  background-color: #0b0b0e;
+}
+
+/* Static rasterized 48x48 film grain tile (avoids SVG feTurbulence CPU filter repaints). */
+[data-wrapped-sky]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.14;
+  background-image: url("data:image/png;base64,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");
+}
+
+[data-wrapped-display] {
+  font-family: var(--font-sans);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 0.92;
+  font-feature-settings: "tnum" 1;
+}
+
+[data-wrapped-size="mega"] {
+  font-size: clamp(4.6rem, 12vw, 11.5rem);
+}
+/* A figure that can't wrap shrinks to its column; --chars is its length. */
+[data-wrapped-size="mega"][data-wrapped-fit] {
+  font-size: min(clamp(4.6rem, 12vw, 11.5rem), calc(100cqi / (var(--chars) * 0.6)));
+}
+[data-wrapped-size="hero"] {
+  font-size: clamp(3.2rem, 7vw, 7rem);
+}
+[data-wrapped-size="title"] {
+  font-size: clamp(2.6rem, 5.4vw, 5.4rem);
+}
+[data-wrapped-size="year"] {
+  font-size: clamp(9rem, 30vw, 26rem);
+}
+
+[data-wrapped-line] {
+  display: block;
+  overflow: hidden;
+  padding-block-end: 0.12em;
+  margin-block-end: -0.12em;
+}
+
+[data-wrapped-line] > span {
+  display: block;
+}
+
+/* Letters and separators sit in the same box as the reels, or they ride on a different baseline. */
+[data-wrapped-digit],
+[data-wrapped-glyph] {
+  display: inline-block;
+  height: 1em;
+  line-height: 1;
+  vertical-align: top;
+}
+
+[data-wrapped-digit] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-wrapped-digit-size] {
+  visibility: hidden;
+}
+
+/* The reel spins centered over the slot; digits wider than the final one pass under its edges. */
+[data-wrapped-digit] > span:not([data-wrapped-digit-size]) {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: block;
+  translate: -50% 0;
+  text-align: center;
+  transform: translateY(calc((10 + var(--d)) * -5%));
+}
+
+[data-wrapped-digit] > span > span {
+  display: block;
+  height: 1em;
+}
+
+/* Square visuals shrink with short windows so a chapter never outgrows the stage. */
+[data-wrapped-fit] {
+  width: 100%;
+  max-width: min(36rem, calc(100dvh - 21rem));
+}
+
+[data-wrapped-fit="dial"] {
+  max-width: min(30rem, calc(100dvh - 25rem));
+}
+
+[data-wrapped-panel] {
+  border: 1px solid var(--w-line);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.02));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 30px 60px -30px rgb(0 0 0 / 0.7);
+}
+
+[data-wrapped-grow-x] {
+  transform-origin: left;
+}
+[data-wrapped-grow-x]:dir(rtl) {
+  transform-origin: right;
+}
+
+/* A bar of eighth-block glyphs reads like `htop`; the font has to draw them edge to edge. */
+[data-wrapped-blocks] {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+  line-height: 1;
+  white-space: pre;
+}
+
+[data-wrapped-receipt] {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 9px),
+    96% 100%,
+    92% calc(100% - 9px),
+    88% 100%,
+    84% calc(100% - 9px),
+    80% 100%,
+    76% calc(100% - 9px),
+    72% 100%,
+    68% calc(100% - 9px),
+    64% 100%,
+    60% calc(100% - 9px),
+    56% 100%,
+    52% calc(100% - 9px),
+    48% 100%,
+    44% calc(100% - 9px),
+    40% 100%,
+    36% calc(100% - 9px),
+    32% 100%,
+    28% calc(100% - 9px),
+    24% 100%,
+    20% calc(100% - 9px),
+    16% 100%,
+    12% calc(100% - 9px),
+    8% 100%,
+    4% calc(100% - 9px),
+    0 100%
+  );
+}
+
+[data-wrapped-flip] {
+  transform-style: preserve-3d;
+}
+
+[data-wrapped-face] {
+  backface-visibility: hidden;
+}
+
+[data-wrapped-face="back"] {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+[data-wrapped-reel-item] {
+  opacity: 0;
+}
+
+/* The slot the receipt prints out of; padding leaves room for its shadow. */
+[data-wrapped-receipt-slot] {
+  overflow: hidden;
+  padding: 0 1.5rem 2.5rem;
+  margin: 0 -1.5rem -2.5rem;
+}
+
+@keyframes wrapped-swipe-in {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--travel, 1) * 16%), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* A chapter cut off on its way in leaves from where it got to: `--arrived` of the way, from `--came`. */
+@keyframes wrapped-swipe-out {
+  from {
+    opacity: var(--arrived, 1);
+    transform: translate3d(calc(var(--came, 0) * (1 - var(--arrived, 1)) * 16%), 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(calc(var(--travel, 1) * -16%), 0, 0);
+  }
+}
+
+@keyframes wrapped-sky-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wrapped-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+}
+
+@keyframes wrapped-line {
+  from {
+    transform: translate3d(0, 28%, 0);
+  }
+}
+
+@keyframes wrapped-roll {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* A city light switching on: a brief flare that settles to its square. */
+@keyframes wrapped-light {
+  0% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+  35% {
+    opacity: 1;
+  }
+}
+
+@keyframes wrapped-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+@keyframes wrapped-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes wrapped-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes wrapped-swirl {
+  from {
+    opacity: 0;
+    transform: rotate(-16deg) scale(0.9);
+  }
+}
+
+/*
+ * Paper feeds down out of the printer's slot in line-sized steps, leading edge first, with one
+ * short pause midway, like a thermal printer's line feed.
+ */
+@keyframes wrapped-print {
+  0% {
+    transform: translateY(-100%);
+    animation-timing-function: steps(12, jump-start);
+  }
+  32% {
+    transform: translateY(-62%);
+  }
+  40% {
+    transform: translateY(-62%);
+    animation-timing-function: steps(22, jump-start);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes wrapped-flip {
+  from {
+    transform: perspective(1400px) rotateY(-180deg) scale(0.92);
+  }
+}
+
+@keyframes wrapped-drop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0) rotate(var(--r, -8deg)) scale(1.02);
+  }
+}
+
+@keyframes wrapped-stack {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -60%, 0);
+  }
+}
+
+@keyframes wrapped-orbit-in {
+  from {
+    opacity: 0;
+    transform: rotate(-36deg) scale(0.84);
+  }
+}
+
+@keyframes wrapped-ignite {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes wrapped-draw {
+  from {
+    stroke-dashoffset: var(--len, 2000);
+  }
+}
+
+/* Forward, the nebula drifts left past us; back reverses. */
+@keyframes wrapped-travel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--travel, 1) * var(--depth, 1) * 6%), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wrapped-travel-out {
+  from {
+    opacity: var(--arrived, 1);
+    transform: translate3d(
+      calc(var(--came, 0) * (1 - var(--arrived, 1)) * var(--depth, 1) * 6%),
+      0,
+      0
+    );
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(calc(var(--travel, 1) * var(--depth, 1) * -6%), 0, 0);
+  }
+}
+
+@keyframes wrapped-progress {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-wrapped-stage="enter"] {
+    will-change: transform, opacity;
+    animation: wrapped-swipe-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-wrapped-stage="leave"] {
+    will-change: transform, opacity;
+    animation: wrapped-swipe-out 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-wrapped-sky-layer="enter"] {
+    will-change: opacity;
+    animation: wrapped-sky-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-wrapped-backdrop="enter"] > * {
+    will-change: transform, opacity;
+    animation: wrapped-travel-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-wrapped-backdrop="leave"] > * {
+    will-change: transform, opacity;
+    animation: wrapped-travel-out 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Child motion runs with zero blank pause so content is visible from frame 0 of the swipe. */
+  [data-wrapped-in] {
+    animation: wrapped-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(180ms, calc(var(--i, 0) * 28ms));
+  }
+
+  [data-wrapped-line] > span {
+    animation: wrapped-line 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(130ms, calc(var(--i, 0) * 55ms));
+  }
+
+  [data-wrapped-digit] > span:not([data-wrapped-digit-size]) {
+    animation: wrapped-roll 1400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(320ms, calc(var(--i, 0) * 70ms));
+  }
+
+  /* Lights come on in the order their threads began, the year compressed into a few seconds. */
+  [data-wrapped-light] {
+    animation: wrapped-light 320ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+    animation-delay: calc(150ms + var(--at, 0) * 1000ms);
+  }
+
+  [data-wrapped-pop] {
+    animation: wrapped-pop 420ms cubic-bezier(0.34, 1.35, 0.64, 1) both;
+    animation-delay: min(180ms, calc(var(--i, 0) * 28ms));
+  }
+
+  [data-wrapped-fade] {
+    animation: wrapped-fade 420ms ease-out both;
+    animation-delay: min(160ms, calc(var(--i, 0) * 24ms));
+  }
+
+  [data-wrapped-grow-x] {
+    animation: wrapped-grow-x 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(160ms, calc(var(--i, 0) * 30ms));
+  }
+
+  [data-wrapped-swirl] {
+    animation: wrapped-swirl 650ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  [data-wrapped-print] > [data-wrapped-receipt] {
+    animation: wrapped-print 2800ms linear 450ms both;
+  }
+
+  [data-wrapped-flip] {
+    animation: wrapped-flip 800ms cubic-bezier(0.3, 1.2, 0.4, 1) 650ms both;
+  }
+
+  [data-wrapped-drop] {
+    animation: wrapped-drop 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(130ms, calc(var(--i, 0) * 36ms));
+  }
+
+  [data-wrapped-stack] {
+    animation: wrapped-stack 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: min(240ms, calc(var(--i, 0) * 22ms));
+  }
+
+  [data-wrapped-orbit-in] {
+    animation: wrapped-orbit-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* Dithered worlds only fade: a transform resamples their pixels, and they snap back when it ends. */
+  [data-wrapped-planet-in] {
+    animation: wrapped-fade 480ms ease-out both;
+    animation-delay: calc(200ms + var(--i, 0) * 90ms);
+  }
+
+  [data-wrapped-draw] {
+    animation: wrapped-draw 950ms cubic-bezier(0.45, 0, 0.2, 1) both;
+    animation-delay: min(260ms, calc(var(--i, 0) * 18ms));
+  }
+
+  /* Constellations trace star to star: a line leaves a lit star, the next star lights as it lands. */
+  [data-wrapped-trace] {
+    animation: wrapped-draw 230ms cubic-bezier(0.35, 0, 0.65, 1) var(--d) both;
+  }
+
+  [data-wrapped-ignite] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: wrapped-ignite 360ms cubic-bezier(0.22, 1, 0.36, 1) var(--d) both;
+  }
+
+  [data-wrapped-dust] {
+    animation: wrapped-fade 500ms ease-out var(--d) both;
+  }
+
+  [data-wrapped-progress] {
+    animation: wrapped-progress 9s linear both;
+  }
+
+  [data-wrapped-progress][data-paused] {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-wrapped-reel-item][data-last] {
+    opacity: 1;
+  }
+
+  [data-wrapped-stage="leave"],
+  [data-wrapped-sky-layer="leave"],
+  [data-wrapped-backdrop="leave"] {
+    display: none;
+  }
+}
+
+/*
+ * The standalone site's cover crossfades between its plain sky and the one that frames the setup
+ * clip, and its dimmer eases along with it. Both are a slow background change, so opacity only.
+ */
+@property --scrim {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 64%;
+}
+
+[data-wrapped-scrim][data-eases] {
+  transition: --scrim 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-wrapped-walkthrough-sky] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 700ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+[data-wrapped-walkthrough-sky="hidden"] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-wrapped-scrim][data-eases],
+  [data-wrapped-walkthrough-sky] {
+    transition-duration: 300ms;
+  }
+}
+
+/*
+ * Wrapped's controls (controls.tsx). Colours come from the chapter's `--w-*` palette, so a
+ * button in the footer matches the chapter on stage. Press feedback is a short scale; hover only
+ * where a fine pointer can hover.
+ */
+[data-wrapped-button] {
+  --wb-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.75rem;
+  padding-inline: 1.25rem;
+  border-radius: 9999px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease,
+    scale 160ms var(--wb-ease);
+}
+
+[data-wrapped-button][data-size="md"] {
+  height: 2.5rem;
+  padding-inline: 1rem;
+  font-size: 0.875rem;
+}
+
+[data-wrapped-button] svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+[data-wrapped-button]:active:not(:disabled) {
+  scale: 0.97;
+}
+
+[data-wrapped-button]:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--w-accent) 80%, white);
+  outline-offset: 3px;
+}
+
+[data-wrapped-button]:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+[data-wrapped-nudge] {
+  display: inline-flex;
+  transition: translate 200ms var(--wb-ease);
+}
+
+/* The one thing to do next: a flat fill in the chapter's accent, a crisp rim and a top edge of light. */
+[data-wrapped-button="primary"] {
+  background-color: var(--w-accent);
+  color: var(--w-accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.35),
+    0 0 0 1px color-mix(in oklab, var(--w-accent) 70%, black),
+    0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+[data-wrapped-button="primary"]:active:not(:disabled) {
+  background-color: color-mix(in oklab, var(--w-accent) 92%, black);
+  box-shadow:
+    inset 0 1px 1px rgb(0 0 0 / 0.12),
+    0 0 0 1px color-mix(in oklab, var(--w-accent) 70%, black);
+}
+
+/* Beside it, a quiet way out. */
+[data-wrapped-button="quiet"] {
+  color: color-mix(in oklab, var(--w-fg) 72%, transparent);
+}
+
+/* For moving through the story: round glass, so the chapter shows through. */
+[data-wrapped-button="round"] {
+  width: 2.75rem;
+  padding: 0;
+  color: var(--w-fg);
+  background-color: color-mix(in oklab, var(--w-fg) 6%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 11%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--w-fg) 8%, transparent);
+}
+
+[data-wrapped-button="round"] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-wrapped-button="primary"]:hover:not(:disabled):not(:active) {
+    background-color: color-mix(in oklab, var(--w-accent) 90%, white);
+  }
+
+  [data-wrapped-button="quiet"]:hover:not(:disabled) {
+    color: var(--w-fg);
+    background-color: color-mix(in oklab, var(--w-fg) 8%, transparent);
+  }
+
+  [data-wrapped-button="round"]:hover:not(:disabled) {
+    background-color: color-mix(in oklab, var(--w-fg) 11%, transparent);
+  }
+
+  [data-wrapped-button]:hover:not(:disabled) [data-wrapped-nudge] {
+    translate: 2px 0;
+  }
+
+  [data-wrapped-button]:hover:not(:disabled) [data-wrapped-nudge]:dir(rtl) {
+    translate: -2px 0;
+  }
+}
+
+/* The field: a dark inset pill whose rim turns to the accent while it has focus. */
+[data-wrapped-field] {
+  position: relative;
+  align-items: center;
+  height: 2.75rem;
+  padding-inline: 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.9375rem;
+  color: var(--w-fg);
+  background-color: color-mix(in oklab, var(--w-bg) 55%, black);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 12%, transparent),
+    inset 0 1px 3px rgb(0 0 0 / 0.35);
+  transition: box-shadow 160ms ease;
+}
+
+[data-wrapped-field]:focus-within {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-accent) 85%, transparent),
+    inset 0 1px 3px rgb(0 0 0 / 0.35);
+}
+
+[data-wrapped-field] input::placeholder {
+  color: color-mix(in oklab, var(--w-fg) 42%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-wrapped-nudge] {
+    transition: none;
+  }
+}
+
+/*
+ * The note that names what a story leaves out: a dark glass panel with a crisp rim, like the other
+ * controls. Static, so its blur costs one paint.
+ */
+[data-wrapped-gaps] {
+  flex-basis: 100%;
+  max-width: 27rem;
+  margin-top: 0.5rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  background-color: color-mix(in oklab, var(--w-bg) 80%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 11%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--w-fg) 8%, transparent),
+    0 12px 32px -12px rgb(0 0 0 / 0.6);
+}
+
+[data-wrapped-gaps-list] > li {
+  border-top: 1px solid color-mix(in oklab, var(--w-fg) 8%, transparent);
+}
+
+/* Each gap's subject: a tile tinted by its provider's brand color, or by the chapter's accent. */
+[data-wrapped-gap-mark] {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  color: var(--gap-tint);
+  background-color: color-mix(in oklab, var(--gap-tint) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--gap-tint) 28%, transparent);
+}
+
+[data-wrapped-gap-badge] {
+  position: absolute;
+  inset-inline-end: -0.3125rem;
+  bottom: -0.3125rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 9999px;
+  color: var(--w-accent);
+  background-color: var(--w-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 16%, transparent);
+}
+
+[data-wrapped-gap-badge] svg {
+  width: 0.625rem;
+  height: 0.625rem;
+}

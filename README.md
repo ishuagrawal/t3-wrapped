@@ -9,16 +9,22 @@ Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
 ## Layout
 
-This repository was extracted from the T3 Code monorepo (branch `feat/wrapped-site`, commit
-`a2ad4a137a`). It keeps the monorepo's layout so the code is unchanged:
+```
+site/src/
+  main.tsx    entry point
+  story/      the Wrapped story: its page, chapters/, art/, stats/ and audio/
+  setup/      connecting computers: the setup panel, pairing and its clips/
+  t3code/     the parts of the T3 Code web app the site runs on
+packages/     trimmed copies of the T3 Code packages the site imports
+scripts/      deploying
+```
 
-- `site/` is the website: the Wrapped page, its setup flow, and the parts of the T3 Code web app it
-  uses to connect to a server.
-- `packages/` holds trimmed copies of the shared T3 Code packages the site imports. Only the files
-  the site actually reaches are included.
+Tests sit next to the code they cover. In `site/src`, `~/` means `t3code/`.
 
-Every dependency is pinned to the version the monorepo used, and `patches/` carries the monorepo's
-patch to `effect`.
+`t3code/` and `packages/` were extracted from the T3 Code monorepo (branch `feat/wrapped-site`,
+commit `a2ad4a137a`) and keep its layout, so they can still be compared with it. Only files the site
+reaches are included. Every dependency is pinned to the version the monorepo used, and `patches/`
+carries its patch to `effect`.
 
 ## Commands
 
