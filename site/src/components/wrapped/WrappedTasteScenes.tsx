@@ -43,6 +43,9 @@ import { treemap } from "./wrappedTreemap";
 
 const pct = (fraction: number) => `${Math.max(0, Math.min(100, fraction * 100))}%`;
 
+/** The "+N more" tile lets the sky through, since it isn't a project; any clearer and stars fight its text. */
+const REST_TINT = "rgb(104 92 190 / 0.62)";
+
 export function ThreadsScene({ stats, labels }: SceneProps) {
   const { number, compact } = labels;
   const projects = useProjects();
@@ -65,7 +68,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
             key: "",
             title: "",
             value: rest.reduce((sum, project) => sum + project.threads, 0),
-            tint: "#ffffff",
+            tint: REST_TINT,
             rank: 0,
           },
         ]
@@ -77,7 +80,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
       w: 160,
       h: 112,
       min: { w: 30, h: 30 },
-      text: { name: "clamp(14px, 3cqw, 16px)", count: 26, rest: 20, growth: 47 },
+      text: { name: "clamp(14px, 3cqw, 16px)", count: 26, growth: 47 },
       className: "aspect-[160/112] max-sm:hidden",
     },
     {
@@ -85,7 +88,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
       w: 100,
       h: 125,
       min: { w: 28, h: 28 },
-      text: { name: "14px", count: 22, rest: 18, growth: 79 },
+      text: { name: "14px", count: 22, growth: 79 },
       className: "aspect-[4/5] sm:hidden",
     },
   ].map((frame) => ({
@@ -144,16 +147,13 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
               const { text } = frame;
               const count = number.format(tile.value);
               // Text grows with the tile, in percent of the frame's width, so the busiest projects
-              // read first. The remainder isn't a project, so its text stays small.
-              const growth =
-                tile.rank === 0
-                  ? 0
-                  : Math.min(
-                      (text.growth * (tile.w * tile.h)) / (frame.w * frame.h),
-                      (36 * tile.h) / frame.w,
-                    );
+              // read first.
+              const growth = Math.min(
+                (text.growth * (tile.w * tile.h)) / (frame.w * frame.h),
+                (36 * tile.h) / frame.w,
+              );
               const nameSize = `max(${text.name}, min(${growth * 0.36}cqw, 22px))`;
-              const countSize = `clamp(${tile.rank === 0 ? text.rest : text.count}px, ${growth}cqw, 64px)`;
+              const countSize = `clamp(${text.count}px, ${growth}cqw, 64px)`;
               // A long count shrinks to its tile: the room inside the padding, over its digits.
               const countFit = `(${(100 * tile.w) / frame.w}cqw - 2rem) / ${count.length * 0.55}`;
               return (
@@ -170,12 +170,9 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                   }}
                 >
                   <div
-                    className={cn(
-                      "relative flex size-full min-w-0 flex-col overflow-hidden rounded-2xl p-3 text-(--wp-ink) @lg:p-4",
-                      tile.rank === 0 && "ring-2 ring-white/40 ring-inset",
-                    )}
+                    className="relative flex size-full min-w-0 flex-col overflow-hidden rounded-2xl p-3 text-(--wp-ink) @lg:p-4"
                     style={{
-                      backgroundColor: tile.rank === 0 ? "rgb(255 255 255 / 0.14)" : tile.tint,
+                      backgroundColor: tile.tint,
                       color: tile.rank === 0 ? "var(--w-fg)" : undefined,
                     }}
                   >
@@ -199,10 +196,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                     <p
                       data-wrapped-display=""
                       data-wrapped-tile-count=""
-                      className={cn(
-                        "relative mt-1.5 shrink-0 self-start @lg:mt-2",
-                        tile.rank === 0 && "opacity-80",
-                      )}
+                      className="relative mt-1.5 shrink-0 self-start @lg:mt-2"
                       style={{ fontSize: `min(${countSize}, ${countFit})` }}
                     >
                       {count}
