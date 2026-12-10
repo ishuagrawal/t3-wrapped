@@ -184,6 +184,8 @@ const DOTS = 2 / 16;
 const DOT_INK = "rgb(0 0 0 / 0.1)";
 /** In a box smaller than this an icon is a few dots, a smudge rather than a mark, so it is left out. */
 const MIN_ICON = 18 * PIXEL;
+/** Clear space between a tile's count and its icon, in CSS pixels. */
+const COUNT_GAP = 8;
 
 /**
  * How an icon's solid and half-tone parts are printed: each is a dither of two inks, kept low so
@@ -229,10 +231,17 @@ function paintShade(canvas: HTMLCanvasElement, art: Float32Array | null) {
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * ratio);
   canvas.height = Math.round(height * ratio);
-  // The icon sits whole in the lower right, under the title line the tile measures in `--wt`.
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const title = (parseFloat(getComputedStyle(canvas).getPropertyValue("--wt")) || 0) * rem;
-  const box = Math.max(1, Math.min(Math.min(width, height) * 1.04, (height - title) * 1.18));
+  // The icon sits whole in the lower right, under the tile's name, and under or beside its count,
+  // whichever leaves it larger.
+  const text = (part: string) => canvas.parentElement?.querySelector<HTMLElement>(part);
+  const name = text("[data-wrapped-tile-name]");
+  const count = text("[data-wrapped-tile-count]");
+  const nameEnd = name ? name.offsetTop + name.offsetHeight : 0;
+  const countEnd = count ? count.offsetTop + count.offsetHeight : nameEnd;
+  const countSide = count ? count.offsetLeft + count.offsetWidth + COUNT_GAP : 0;
+  const under = (height - countEnd) * 1.12;
+  const beside = Math.min((height - nameEnd) * 1.12, (width - countSide) / 0.9);
+  const box = Math.max(1, Math.min(Math.min(width, height) * 1.04, Math.max(under, beside)));
   const mask = box >= MIN_ICON ? art : null;
   const left = width - box * 0.9;
   const top = height - box * 0.89;

@@ -39,64 +39,9 @@ import {
 } from "./wrappedDither";
 import { ProjectIconShade } from "./wrappedProjectIcons";
 import { TONES } from "./wrappedTones";
+import { treemap } from "./wrappedTreemap";
 
 const pct = (fraction: number) => `${Math.max(0, Math.min(100, fraction * 100))}%`;
-
-interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-/** Squarified treemap: rows grow while they keep their tiles close to square. */
-function squarify<Item extends { readonly value: number }>(
-  items: readonly Item[],
-  bounds: Rect,
-): (Item & Rect)[] {
-  const total = items.reduce((sum, item) => sum + item.value, 0) || 1;
-  const scale = (bounds.w * bounds.h) / total;
-  const placed: (Item & Rect)[] = [];
-  let { x, y, w, h } = bounds;
-  let row: { item: Item; area: number }[] = [];
-  const worst = (candidate: { area: number }[], side: number) => {
-    const sum = candidate.reduce((acc, node) => acc + node.area, 0);
-    const max = Math.max(...candidate.map((node) => node.area));
-    const min = Math.min(...candidate.map((node) => node.area));
-    return Math.max((side * side * max) / (sum * sum), (sum * sum) / (side * side * min));
-  };
-  const flush = () => {
-    const sum = row.reduce((acc, node) => acc + node.area, 0);
-    if (w >= h) {
-      const column = sum / h;
-      let top = y;
-      for (const node of row) {
-        placed.push({ ...node.item, x, y: top, w: column, h: node.area / column });
-        top += node.area / column;
-      }
-      x += column;
-      w -= column;
-    } else {
-      const band = sum / w;
-      let left = x;
-      for (const node of row) {
-        placed.push({ ...node.item, x: left, y, w: node.area / band, h: band });
-        left += node.area / band;
-      }
-      y += band;
-      h -= band;
-    }
-    row = [];
-  };
-  for (const item of items) {
-    const node = { item, area: item.value * scale };
-    const side = Math.min(w, h);
-    if (row.length > 0 && worst([...row, node], side) > worst(row, side)) flush();
-    row.push(node);
-  }
-  if (row.length > 0) flush();
-  return placed;
-}
 
 export function ThreadsScene({ stats, labels }: SceneProps) {
   const { number, compact } = labels;
@@ -127,9 +72,27 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
       : []),
   ];
   const layouts = [
-    { key: "wide", w: 160, h: 112, className: "aspect-[160/112] max-sm:hidden" },
-    { key: "tall", w: 100, h: 125, className: "aspect-[4/5] sm:hidden" },
-  ].map((frame) => ({ ...frame, tiles: squarify(items, { x: 0, y: 0, w: frame.w, h: frame.h }) }));
+    {
+      key: "wide",
+      w: 160,
+      h: 112,
+      min: { w: 30, h: 30 },
+      text: { name: "clamp(14px, 3cqw, 16px)", count: 26, rest: 20, growth: 47 },
+      className: "aspect-[160/112] max-sm:hidden",
+    },
+    {
+      key: "tall",
+      w: 100,
+      h: 125,
+      min: { w: 28, h: 28 },
+      text: { name: "14px", count: 22, rest: 18, growth: 79 },
+      className: "aspect-[4/5] sm:hidden",
+    },
+  ].map((frame) => ({
+    ...frame,
+    // The least a tile needs for its title over its count on the narrowest screens.
+    tiles: treemap(items, { x: 0, y: 0, w: frame.w, h: frame.h }, frame.min),
+  }));
   return (
     <SceneFrame>
       <SceneHeader
@@ -176,23 +139,23 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
       </SceneHeader>
       <div className="min-w-0">
         {layouts.map((frame) => (
-          <div key={frame.key} className={cn("relative w-full", frame.className)}>
+          <div key={frame.key} className={cn("@container relative w-full", frame.className)}>
             {frame.tiles.map((tile, index) => {
-              const area = (tile.w * tile.h) / (frame.w * frame.h);
-              const roomy = tile.w / frame.w > 0.2 && tile.h / frame.h > 0.16;
-              // --wt is where the title's line ends (padding + 0.92em line), so the icon stays below it.
-              const title =
-                area > 0.3
-                  ? "text-3xl sm:text-5xl"
-                  : area > 0.1
-                    ? "text-xl sm:text-2xl"
-                    : "text-sm sm:text-base";
-              const titleEnd =
-                area > 0.3
-                  ? "[--wt:2.5rem] sm:[--wt:3.8rem]"
-                  : area > 0.1
-                    ? "[--wt:1.9rem] sm:[--wt:2.4rem]"
-                    : "[--wt:1.6rem] sm:[--wt:1.95rem]";
+              const { text } = frame;
+              const count = number.format(tile.value);
+              // Text grows with the tile, in percent of the frame's width, so the busiest projects
+              // read first. The remainder isn't a project, so its text stays small.
+              const growth =
+                tile.rank === 0
+                  ? 0
+                  : Math.min(
+                      (text.growth * (tile.w * tile.h)) / (frame.w * frame.h),
+                      (36 * tile.h) / frame.w,
+                    );
+              const nameSize = `max(${text.name}, min(${growth * 0.36}cqw, 22px))`;
+              const countSize = `clamp(${tile.rank === 0 ? text.rest : text.count}px, ${growth}cqw, 64px)`;
+              // A long count shrinks to its tile: the room inside the padding, over its digits.
+              const countFit = `(${(100 * tile.w) / frame.w}cqw - 2rem) / ${count.length * 0.55}`;
               return (
                 <div
                   key={tile.key || "rest"}
@@ -208,8 +171,7 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                 >
                   <div
                     className={cn(
-                      "relative flex size-full min-w-0 flex-col justify-between overflow-hidden rounded-2xl p-3 text-(--wp-ink) sm:p-4",
-                      titleEnd,
+                      "relative flex size-full min-w-0 flex-col overflow-hidden rounded-2xl p-3 text-(--wp-ink) @lg:p-4",
                       tile.rank === 0 && "ring-2 ring-white/40 ring-inset",
                     )}
                     style={{
@@ -220,7 +182,12 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                     {tile.rank > 0 ? (
                       <ProjectIconShade project={byKey.get(tile.key)} title={tile.title} />
                     ) : null}
-                    <p data-wrapped-display="" className={cn("relative min-w-0 truncate", title)}>
+                    <p
+                      data-wrapped-display=""
+                      data-wrapped-tile-name=""
+                      className="relative -mb-[0.15em] min-w-0 shrink-0 truncate pb-[0.15em]"
+                      style={{ fontSize: nameSize }}
+                    >
                       {tile.rank === 0 ? (
                         <T>
                           +<Var>{number.format(rest.length)}</Var> more
@@ -229,14 +196,17 @@ export function ThreadsScene({ stats, labels }: SceneProps) {
                         tile.title
                       )}
                     </p>
-                    {roomy ? (
-                      <p
-                        data-wrapped-display=""
-                        className="relative text-2xl opacity-80 sm:text-3xl"
-                      >
-                        {number.format(tile.value)}
-                      </p>
-                    ) : null}
+                    <p
+                      data-wrapped-display=""
+                      data-wrapped-tile-count=""
+                      className={cn(
+                        "relative mt-1.5 shrink-0 self-start @lg:mt-2",
+                        tile.rank === 0 && "opacity-80",
+                      )}
+                      style={{ fontSize: `min(${countSize}, ${countFit})` }}
+                    >
+                      {count}
+                    </p>
                   </div>
                 </div>
               );
