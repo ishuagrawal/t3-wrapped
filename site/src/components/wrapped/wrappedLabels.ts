@@ -21,6 +21,7 @@ interface LocaleFormatters {
   readonly dateWithYear: Intl.DateTimeFormat;
   readonly shortDate: Intl.DateTimeFormat;
   readonly stamp: Intl.DateTimeFormat;
+  readonly moment: Intl.DateTimeFormat;
   readonly weekdayLocal: Intl.DateTimeFormat;
   readonly weekdayUtcLong: Intl.DateTimeFormat;
   readonly weekdayUtcShort: Intl.DateTimeFormat;
@@ -79,6 +80,12 @@ function getFormatters(locale: string): LocaleFormatters {
       hour: "2-digit",
       minute: "2-digit",
     }),
+    moment: new Intl.DateTimeFormat(locale, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }),
     weekdayLocal: new Intl.DateTimeFormat(locale, { weekday: "long" }),
     weekdayUtcLong: new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }),
     weekdayUtcShort: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }),
@@ -99,6 +106,12 @@ const MODEL_BRAND =
 export function shortModelName(model: string) {
   const rest = model.replace(MODEL_BRAND, "");
   return /\p{L}/u.test(rest) ? rest : model;
+}
+
+/** Words a recent moment, given as ISO text, like "Dec 9, 6:12 PM". */
+export function useMomentLabel() {
+  const { moment } = getFormatters(useLocale());
+  return (at: string) => moment.format(new Date(at));
 }
 
 export function useWrappedLabels(stats: WrappedStats, year: number) {

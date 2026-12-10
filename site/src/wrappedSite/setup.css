@@ -232,8 +232,12 @@
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--w-fg) 13%, transparent);
 }
 
-[data-site-machine="refused"] {
+[data-site-machine="stale"] {
   color: color-mix(in oklab, var(--w-fg) 58%, transparent);
+}
+
+[data-site-machine-cached] {
+  color: var(--w-accent);
 }
 
 [data-site-machine-remove] {

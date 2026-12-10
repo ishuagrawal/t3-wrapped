@@ -1,5 +1,26 @@
-import { ConnectionBlockedError, ConnectionTransientError } from "@t3tools/client-runtime/connection";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import {
+  type ConnectionCatalogEntry,
+  ConnectionBlockedError,
+  connectionRouteId,
+  connectionRoutes,
+  ConnectionTransientError,
+  type EnvironmentConnectionPhase,
+  isLearned,
+  routeHttpBaseUrl,
+} from "@t3tools/client-runtime/connection";
+import {
+  type AtomCommandResult,
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  type AuthEnvironmentScope,
+  AuthDiagnosticsReadScope,
+  AuthOrchestrationReadScope,
+  type EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
+  ORCHESTRATION_PROTOCOL_VERSION,
+} from "@t3tools/contracts";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
 import * as Schema from "effect/Schema";
 
@@ -76,4 +97,136 @@ export async function networkAccessBlocked(
     (status) => status.state === "denied",
     () => false,
   );
+}
+
+/**
+ * Whether this is Safari, which won't let an https page reach plain-http addresses, not even this
+ * computer's own. Every other browser on a Mac names itself besides.
+ */
+export function isSafari(userAgent: string): boolean {
+  return (
+    /AppleWebKit\/.*\bSafari\//u.test(userAgent) &&
+    !/Chrom(?:e|ium)\/|CriOS\/|Edg(?:e|A|iOS)?\/|Firefox\/|FxiOS\/|OPR\/|OPiOS\/|Android/u.test(
+      userAgent,
+    )
+  );
+}
+
+/** Wrapped only reads threads and usage, so that is all the page asks for, whatever the link allows. */
+const WRAPPED_SCOPES: readonly AuthEnvironmentScope[] = [
+  AuthOrchestrationReadScope,
+  AuthDiagnosticsReadScope,
+];
+
+/** What adding a computer needs from the connections. */
+export interface PairingConnections {
+  /** Asks which computer answers at an address, which spends no code. */
+  readonly describe: (input: {
+    readonly host: string;
+  }) => Promise<
+    AtomCommandResult<
+      Pick<
+        ExecutionEnvironmentDescriptor,
+        "environmentId" | "label" | "orchestrationProtocolVersion"
+      >,
+      unknown
+    >
+  >;
+  readonly pair: (input: {
+    readonly host: string;
+    readonly pairingCode: string;
+    readonly scopes: readonly AuthEnvironmentScope[];
+    readonly expectedEnvironmentId?: EnvironmentId;
+  }) => Promise<AtomCommandResult<EnvironmentId, unknown>>;
+  /** A computer this browser has saved, as it stands now. */
+  readonly saved: (environmentId: EnvironmentId) =>
+    | {
+        readonly entry: ConnectionCatalogEntry;
+        readonly connection: { readonly phase: EnvironmentConnectionPhase };
+      }
+    | undefined;
+  readonly removeRoute: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly routeId: string;
+  }) => Promise<unknown>;
+}
+
+export type PairingOutcome =
+  | {
+      /** `answered` found the computer at an address that came with no code. */
+      readonly kind: "paired" | "already-connected" | "answered";
+      readonly environmentId: EnvironmentId;
+      readonly label: string;
+    }
+  | {
+      readonly kind: "failed";
+      readonly problem: PairingProblem;
+      /** The computer's own name, once it has answered. */
+      readonly label: string | null;
+      readonly cause?: unknown;
+    }
+  | { readonly kind: "interrupted" };
+
+/**
+ * Adds the computer at an address, or renews it. The computer is asked its name first, so a wrong
+ * address or one already connected spends no code. One that was saved but isn't connected, such as
+ * through a tunnel that has since closed, takes the new address beside its own.
+ */
+export async function pairComputer(
+  { host, pairingCode }: { readonly host: string; readonly pairingCode: string | null },
+  connections: PairingConnections,
+): Promise<PairingOutcome> {
+  const described = await connections.describe({ host });
+  if (described._tag === "Failure") {
+    return isAtomCommandInterrupted(described)
+      ? { kind: "interrupted" }
+      : { kind: "failed", problem: "unreachable", label: null };
+  }
+  const { environmentId, label, orchestrationProtocolVersion } = described.value;
+  const before = connections.saved(environmentId);
+  if (before?.connection.phase === "connected") {
+    return { kind: "already-connected", environmentId, label };
+  }
+  const outdated = versionProblem(orchestrationProtocolVersion);
+  if (outdated !== null) return { kind: "failed", problem: outdated, label };
+  if (pairingCode === null) return { kind: "answered", environmentId, label };
+  const result = await connections.pair({
+    host,
+    pairingCode,
+    scopes: WRAPPED_SCOPES,
+    // Without this, a saved computer turns down any address but the one it was saved with.
+    ...(before === undefined ? {} : { expectedEnvironmentId: environmentId }),
+  });
+  if (result._tag === "Failure") {
+    if (isAtomCommandInterrupted(result)) return { kind: "interrupted" };
+    const cause = squashAtomCommandFailure(result);
+    return { kind: "failed", problem: pairingProblem(cause), label, cause };
+  }
+  if (before !== undefined) {
+    for (const routeId of replacedLoopbackRoutes(before.entry, host)) {
+      await connections.removeRoute({ environmentId, routeId });
+    }
+  }
+  return { kind: "paired", environmentId, label };
+}
+
+/**
+ * A computer's saved loopback addresses that one at `host` replaces. Each is a tunnel that has
+ * closed or a port T3 Code has left, and another computer's tunnel may come to use it.
+ */
+export function replacedLoopbackRoutes(
+  entry: ConnectionCatalogEntry,
+  host: string,
+): readonly string[] {
+  if (addressRoute(host) !== "this-computer") return [];
+  const { origin } = new URL(host);
+  return connectionRoutes(entry).flatMap((route) => {
+    const saved = routeHttpBaseUrl(route);
+    return saved !== null &&
+      !isLearned(route) &&
+      addressRoute(saved) === "this-computer" &&
+      new URL(saved).origin !== origin
+      ? [connectionRouteId(route.target)]
+      : [];
+  });
 }
