@@ -13,6 +13,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
+  UnplugIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -38,6 +39,7 @@ import { environmentPresentations } from "../t3code/state/presentation";
 import { useAtomCommand } from "../t3code/state/use-atom-command";
 import { readAgentPairingUrl, type AgentLink, type AgentLinkResult } from "./agentPairing";
 import { agentSetupLink, WrappedAgentProgress, WrappedAgentSetupLink } from "./AgentSetup";
+import type { SiteMachine } from "./machines";
 import {
   addressRoute,
   isSafari,
@@ -225,9 +227,12 @@ async function awaitNetworkPermission(host: string) {
  */
 export function WrappedSiteNote({
   computers = 1,
+  live = true,
   className,
 }: {
   readonly computers?: number;
+  /** False once every connection has ended, so only what was saved is left. */
+  readonly live?: boolean;
   readonly className?: string;
 }) {
   return (
@@ -235,11 +240,19 @@ export function WrappedSiteNote({
       className={cn("flex gap-2 font-mono text-2xs leading-relaxed text-(--w-muted)", className)}
     >
       <LockIcon aria-hidden="true" className="mt-[0.25em] size-3 shrink-0" />
-      <span className="text-pretty">
-        {computers > 1 ? (
-          <T>Read straight from T3 Code on these computers. Nothing is uploaded or collected.</T>
+      <span className="text-balance">
+        {!live ? (
+          <T>Saved in this browser from T3 Code. Nothing is uploaded, and no connection is open.</T>
+        ) : computers > 1 ? (
+          <T>
+            Read straight from T3 Code on these computers. Nothing is uploaded, and the connections
+            end when you finish or close the tab.
+          </T>
         ) : (
-          <T>Read straight from T3 Code on this computer. Nothing is uploaded or collected.</T>
+          <T>
+            Read straight from T3 Code on this computer. Nothing is uploaded, and the connection
+            ends when you finish or close the tab.
+          </T>
         )}
       </span>
     </span>
@@ -346,8 +359,8 @@ function useProblemText() {
 }
 
 /**
- * Connects a link the visitor's T3 agent gave. The only link, with nothing read yet, is for this
- * computer however it is addressed; among several, each is taken as given.
+ * Connects a link the visitor's T3 agent gave. The only link, with nothing connected yet, is for
+ * this computer however it is addressed; among several, each is taken as given.
  */
 export function useConnectAgentLink({ only }: { readonly only: boolean }) {
   const gt = useGT();
@@ -374,12 +387,8 @@ export function useConnectAgentLink({ only }: { readonly only: boolean }) {
   };
 }
 
-export interface WrappedSiteMachine {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  /** T3 Code there no longer accepts this browser's link. */
-  readonly refused: boolean;
-  /** When it last reported, as ISO text, while the story uses that because it can't be reached. */
+export interface WrappedSiteMachine extends SiteMachine {
+  /** When it last reported, as ISO text, while the story uses that instead of reading it live. */
   readonly cachedAt: string | null;
 }
 
@@ -388,7 +397,7 @@ function MachinesTip({ missing }: { readonly missing: MissingMachines }) {
   const locale = useLocale();
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(missing.names);
   return (
-    <span data-site-machines-tip="" className="flex w-fit max-w-full gap-2.5 py-2.5 ps-3 pe-4">
+    <span data-site-machines-tip="" className="flex w-fit max-w-full gap-2.5 py-2 ps-3 pe-4">
       <LaptopIcon aria-hidden="true" className="mt-px size-3.5 shrink-0 text-(--w-accent)" />
       <span className="flex flex-col gap-0.5 text-xs leading-snug">
         <span className="font-medium text-(--w-fg)">
@@ -410,12 +419,48 @@ function MachinesTip({ missing }: { readonly missing: MissingMachines }) {
   );
 }
 
-/** One computer's name, and what is wrong when it can't be read live. */
+/** One computer's name, and how the story reads it when that isn't live. */
 function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
   const gt = useGT();
   const momentLabel = useMomentLabel();
-  const { label, refused, cachedAt } = machine;
-  if (!refused && cachedAt === null) return label;
+  const { label, status, cachedAt } = machine;
+  if (status === "live" && cachedAt === null) return label;
+  const date = cachedAt === null ? "" : momentLabel(cachedAt);
+  if (status === "disconnected") {
+    return (
+      <Hint
+        trigger={
+          <span
+            tabIndex={0}
+            aria-label={
+              cachedAt === null
+                ? gt`${{ label }}, not connected`
+                : gt`${{ label }}, saved ${{ date }}`
+            }
+            className="flex items-center gap-1.5"
+          />
+        }
+        text={
+          cachedAt === null ? (
+            <T>It isn't connected, and the year shown isn't saved.</T>
+          ) : (
+            <T>It isn't connected, so your story uses what it last reported.</T>
+          )
+        }
+      >
+        {label}
+        <span data-site-machine-saved="">
+          {cachedAt === null ? (
+            <T>Not connected</T>
+          ) : (
+            <T>
+              Saved <Var>{date}</Var>
+            </T>
+          )}
+        </span>
+      </Hint>
+    );
+  }
   return (
     <Hint
       trigger={
@@ -424,7 +469,7 @@ function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
           aria-label={
             cachedAt === null
               ? gt`${{ label }} no longer accepts this browser's link`
-              : gt`${{ label }}, as of ${{ date: momentLabel(cachedAt) }}`
+              : gt`${{ label }}, as of ${{ date }}`
           }
           className="flex items-center gap-1.5"
         />
@@ -432,14 +477,14 @@ function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
       text={
         cachedAt === null ? (
           <T>It no longer accepts this browser's link. Add it again with a new one.</T>
-        ) : refused ? (
+        ) : status === "refused" ? (
           <T>It no longer accepts this browser's link, so this is what it last reported.</T>
         ) : (
           <T>It can't be reached right now, so this is what it last reported.</T>
         )
       }
     >
-      {refused ? (
+      {status === "refused" ? (
         <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
       ) : (
         <HistoryIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
@@ -448,7 +493,7 @@ function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
       {cachedAt === null ? null : (
         <span data-site-machine-cached="">
           <T>
-            As of <Var>{momentLabel(cachedAt)}</Var>
+            As of <Var>{date}</Var>
           </T>
         </span>
       )}
@@ -457,37 +502,42 @@ function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
 }
 
 /**
- * The connected cover's small print: each computer the story is read from, with a way to drop it
- * and to add another. Spans and buttons only, since it sits inside the scene's footnote paragraph.
+ * The connected cover's small print: each computer the story is read from, with a way to drop it,
+ * to add another and to end the connections. Spans and buttons only, since it sits inside the
+ * scene's footnote paragraph.
  */
 export function WrappedSiteMachines({
   machines,
   missing,
   onAdd,
   onRemove,
+  onDisconnect,
   addRef,
 }: {
   readonly machines: readonly WrappedSiteMachine[];
   readonly missing: MissingMachines;
   readonly onAdd: () => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
+  readonly onDisconnect: () => void;
   readonly addRef?: Ref<HTMLButtonElement>;
 }) {
   const gt = useGT();
-  const stale = machines.some(({ refused, cachedAt }) => refused || cachedAt !== null);
+  const stale = ({ status, cachedAt }: WrappedSiteMachine) =>
+    status !== "live" || cachedAt !== null;
+  const live = machines.some(({ status }) => status === "live");
   return (
     <span className="flex flex-col">
       <MachinesTip missing={missing} />
       <span
         role="list"
         aria-label={gt`Computers`}
-        className="mt-2.5 flex flex-wrap items-center gap-1.5"
+        className="mt-2 flex flex-wrap items-center gap-1.5"
       >
         {machines.map((machine) => (
           <span
             key={machine.environmentId}
             role="listitem"
-            data-site-machine={machine.refused || machine.cachedAt !== null ? "stale" : ""}
+            data-site-machine={machine.status !== "disconnected" && stale(machine) ? "stale" : ""}
             className="font-mono text-2xs"
           >
             <MachineName machine={machine} />
@@ -501,30 +551,44 @@ export function WrappedSiteMachines({
             </button>
           </span>
         ))}
-        {stale ? (
-          <a
+        {/* Together, so wrapping never leaves one of them on a row of its own. */}
+        <span className="flex flex-wrap items-center gap-1.5">
+          {machines.some(stale) ? (
+            <a
+              data-site-machine-add=""
+              className="font-mono text-2xs"
+              href={agentSetupLink(window.location.origin)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <RefreshCwIcon aria-hidden="true" />
+              <T>Refresh with T3 agent</T>
+            </a>
+          ) : null}
+          <button
+            ref={addRef}
+            type="button"
             data-site-machine-add=""
             className="font-mono text-2xs"
-            href={agentSetupLink(window.location.origin)}
-            target="_blank"
-            rel="noreferrer"
+            onClick={onAdd}
           >
-            <RefreshCwIcon aria-hidden="true" />
-            <T>Refresh with T3 agent</T>
-          </a>
-        ) : null}
-        <button
-          ref={addRef}
-          type="button"
-          data-site-machine-add=""
-          className="font-mono text-2xs"
-          onClick={onAdd}
-        >
-          <PlusIcon aria-hidden="true" />
-          <T>Add a computer</T>
-        </button>
+            <PlusIcon aria-hidden="true" />
+            <T>Add a computer</T>
+          </button>
+          {live ? (
+            <button
+              type="button"
+              data-site-machine-add="quiet"
+              className="font-mono text-2xs"
+              onClick={onDisconnect}
+            >
+              <UnplugIcon aria-hidden="true" />
+              <T>Disconnect</T>
+            </button>
+          ) : null}
+        </span>
       </span>
-      <WrappedSiteNote computers={machines.length} className="mt-5 text-(--w-faint)" />
+      <WrappedSiteNote computers={machines.length} live={live} className="mt-3 text-(--w-faint)" />
     </span>
   );
 }

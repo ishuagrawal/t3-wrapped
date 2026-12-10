@@ -1,19 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import ReactDOM from "react-dom/client";
 
 import "@fontsource-variable/inter";
 import "./t3code/index.css";
 
+import { latestSnapshots } from "./story/stats/snapshots";
 import { WrappedPage } from "./story/WrappedPage";
-import { AppAtomRegistryProvider } from "./t3code/rpc/atomRegistry";
-import { environmentCatalog } from "./t3code/connection/catalog";
+import { appAtomRegistry, AppAtomRegistryProvider } from "./t3code/rpc/atomRegistry";
+import { disconnectEnvironments } from "./t3code/connection/disconnect";
+import { deleteLegacyDatabases } from "./t3code/connection/legacyStorage";
 import { environmentPresentations } from "./t3code/state/presentation";
-import { useAtomCommand } from "./t3code/state/use-atom-command";
 import { createAgentLinks, takeAgentLinks } from "./setup/agentPairing";
 import { WrappedAgentFailures } from "./setup/AgentSetup";
+import { siteMachines } from "./setup/machines";
 import { createSnapshotCache, useSnapshots } from "./setup/snapshotCache";
 import {
   useConnectAgentLink,
@@ -24,42 +26,50 @@ import {
 import { applySystemTheme } from "./theme";
 
 const snapshotCache = createSnapshotCache();
+void snapshotCache.load();
 const agentLinks = createAgentLinks();
 takeAgentLinks(window, agentLinks.add);
 
+/** Ends live access to computers. What they reported stays in the snapshot cache. */
+const disconnect = (environmentIds: readonly EnvironmentId[] | "all") =>
+  void runAtomCommand(appAtomRegistry, disconnectEnvironments, environmentIds);
+deleteLegacyDatabases();
+window.addEventListener("pagehide", () => disconnect("all"));
+
 function SiteWrappedPage() {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const catalog = useAtomValue(environmentCatalog.catalogAtom);
-  const removeEnvironment = useAtomCommand(environmentCatalog.remove, { reportFailure: false });
   const snapshots = useSnapshots(snapshotCache);
-  const hasSnapshot = (environmentId: EnvironmentId) =>
-    [...(snapshots?.values() ?? [])].some((year) => year.has(environmentId));
-  // A link T3 Code revoked or refuses never comes back by itself; pairing that machine again mends it.
-  const machines = [...presentations].map(([environmentId, { entry, connection }]) => ({
-    environmentId,
-    label: entry.target.label,
-    refused: connection.phase === "error",
-  }));
+  /** Computers on their way out, which nothing shows while their connections end. */
+  const [removing, setRemoving] = useState<readonly EnvironmentId[]>([]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- forgets what a computer reported only once it can't report it again
+  useEffect(() => {
+    const gone = removing.filter((environmentId) => !presentations.has(environmentId));
+    if (gone.length === 0) return;
+    for (const environmentId of gone) void snapshotCache.forget(environmentId);
+    setRemoving((current) => current.filter((environmentId) => !gone.includes(environmentId)));
+  }, [removing, presentations]);
+  const kept = latestSnapshots(snapshots);
+  const machines = siteMachines(presentations, kept).filter(
+    ({ environmentId }) => !removing.includes(environmentId),
+  );
   // What a refused computer last reported still makes a story, so only one with nothing needs setup.
   const connected = machines.some(
-    ({ environmentId, refused }) => !refused || hasSnapshot(environmentId),
+    ({ environmentId, status }) => status !== "refused" || kept.has(environmentId),
   );
 
   const links = useSyncExternalStore(agentLinks.subscribe, agentLinks.getSnapshot);
   const connecting = links.some(({ status }) => status === "waiting" || status === "connecting");
-  const connectLink = useConnectAgentLink({ only: links.length === 1 && !connected });
-  // The saved computers decide whether a link is new or renews one, so the links wait for them.
-  // Saved computers that can't be read never arrive; pairing then fails with the reason.
-  const catalogRead =
-    AsyncResult.isFailure(catalog) || AsyncResult.getOrElse(catalog, () => null)?.isReady === true;
+  const connectLink = useConnectAgentLink({
+    only: links.length === 1 && !machines.some(({ status }) => status === "live"),
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- connects links that arrive through the page's address
   useEffect(() => {
-    if (!catalogRead || !connecting) return;
+    if (!connecting) return;
     void agentLinks.run(connectLink).then(() => {
       setSettingUp(false);
       setAdding(null);
     });
-  }, [catalogRead, connecting, connectLink]);
+  }, [connecting, connectLink]);
   const agentFailures =
     !connecting && links.some(({ status }) => status === "failed") ? (
       <WrappedAgentFailures
@@ -79,12 +89,15 @@ function SiteWrappedPage() {
     requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
   };
   const stepsOpen = !connecting && (connected ? adding === "steps" : settingUp);
+  // Whether there is a story to start or setup to do depends on what this browser saved.
+  const waiting = snapshots === null && !connecting && presentations.size === 0;
   return (
     <WrappedPage
       standalone={{
+        waiting,
         // While links connect, this also holds back Start: the story would miss their computers.
         coverAction:
-          !connected || adding !== null || connecting ? (
+          !waiting && (!connected || adding !== null || connecting) ? (
             <WrappedSetupPanel
               open={stepsOpen}
               onOpenChange={(open) => {
@@ -107,7 +120,9 @@ function SiteWrappedPage() {
         coverNote: ({ cachedAt, missing }) =>
           connected && adding === null && !connecting ? (
             <>
-              {agentFailures === null ? null : <span className="mb-5 block">{agentFailures}</span>}
+              {agentFailures === null ? null : (
+                <span className="mb-5 block max-w-[52ch]">{agentFailures}</span>
+              )}
               <WrappedSiteMachines
                 machines={machines.map((machine) => ({
                   ...machine,
@@ -116,17 +131,27 @@ function SiteWrappedPage() {
                 missing={missing}
                 addRef={addButton}
                 onAdd={() => setAdding("choice")}
-                onRemove={(environmentId) =>
-                  void removeEnvironment(environmentId).then(() =>
-                    snapshotCache.forget(environmentId),
-                  )
-                }
+                onRemove={(environmentId) => {
+                  if (!presentations.has(environmentId)) {
+                    void snapshotCache.forget(environmentId);
+                    return;
+                  }
+                  setRemoving((current) => [...current, environmentId]);
+                  disconnect([environmentId]);
+                }}
+                onDisconnect={() => {
+                  disconnect("all");
+                  // The button goes with the last connection, so keys need somewhere to land.
+                  addButton.current?.focus({ preventScroll: true });
+                }}
               />
             </>
           ) : null,
         walkthrough: stepsOpen,
         coverFooter: <WrappedSiteDisclaimer />,
         snapshots: { saved: snapshots, save: snapshotCache.save },
+        // Links still connecting may need the key that goes with the last connection.
+        onFinished: connecting ? undefined : disconnect,
       }}
     />
   );

@@ -3,15 +3,12 @@
 import { msg } from "@t3-wrapped/text";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import { normalizeDpopHtu, type DpopPublicJwk } from "@t3tools/shared/dpopCommon";
-import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
 import {
@@ -66,7 +63,7 @@ export const createProof = Effect.fn("DpopProof.createProof")(function* (input: 
   return `${header}.${payload}.${Base64Url.encode(signature)}`;
 });
 
-/** A relay DPoP signer that loads its key once and keeps it; a failed load is retried. */
+/** A relay DPoP signer. It asks for its key each time, so its owner decides how long one lasts. */
 export const layerSigner = <E, R>(options: {
   readonly keyStore: ManagedRelayDpopKeyLoadError["keyStore"];
   readonly loadOrCreateKey: Effect.Effect<DpopProofKey, E, R>;
@@ -77,37 +74,29 @@ export const layerSigner = <E, R>(options: {
       const random = yield* SecureRandom.SecureRandom;
       const digest = yield* Digest.Digest;
       const context = yield* Effect.context<R>();
-      const keyCache = yield* Cache.makeWith(
-        () =>
-          options.loadOrCreateKey.pipe(
-            Effect.flatMap((key) =>
-              thumbprint(key.publicJwk).pipe(Effect.map((value) => ({ key, thumbprint: value }))),
-            ),
-            Effect.provideService(Digest.Digest, digest),
-            Effect.provideContext(context),
-          ),
-        {
-          capacity: 1,
-          timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
-        },
-      );
-      const loadKey = Cache.get(keyCache, undefined);
+      const loadKey = options.loadOrCreateKey.pipe(Effect.provideContext(context));
       return ManagedRelayDpopSigner.of({
         thumbprint: loadKey.pipe(
-          Effect.map((loaded) => loaded.thumbprint),
+          Effect.flatMap((key) => thumbprint(key.publicJwk)),
+          Effect.provideService(Digest.Digest, digest),
           Effect.mapError(
             (cause) => new ManagedRelayDpopKeyLoadError({ keyStore: options.keyStore, cause }),
           ),
           Effect.withSpan("managedRelayDpopSigner.loadThumbprint"),
         ),
         createProof: Effect.fn("managedRelayDpopSigner.createProof")(function* (input) {
-          const creationError = (cause: unknown) =>
-            new ManagedRelayDpopProofCreationError({ method: input.method, url: input.url, cause });
-          const loaded = yield* loadKey.pipe(Effect.mapError(creationError));
-          return yield* createProof({ ...input, key: loaded.key }).pipe(
+          return yield* loadKey.pipe(
+            Effect.flatMap((key) => createProof({ ...input, key })),
             Effect.provideService(SecureRandom.SecureRandom, random),
             Effect.provideService(Digest.Digest, digest),
-            Effect.mapError(creationError),
+            Effect.mapError(
+              (cause) =>
+                new ManagedRelayDpopProofCreationError({
+                  method: input.method,
+                  url: input.url,
+                  cause,
+                }),
+            ),
           );
         }),
       });

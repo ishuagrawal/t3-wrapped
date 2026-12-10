@@ -11,7 +11,7 @@ import type { EnvironmentUsageStatus } from "../../t3code/state/usage";
 import type { EnvironmentWrappedHistory } from "./history";
 import type { MachineThreads, WrappedThreadShell } from "./threads";
 
-/** What one machine last told Wrapped about a year, kept for when it can't be reached. */
+/** What one machine last told Wrapped about a year, kept for when it isn't connected. */
 export interface WrappedSnapshot {
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -39,6 +39,10 @@ export type ReadThreads = MachineThreads & { readonly complete: boolean };
 const usable = ({ contractVersion }: UsageSummary) =>
   isCompatibleUsageContractVersion(contractVersion, USAGE_CONTRACT_VERSION);
 
+/** The machine is still going through its logs, so more usage is on its way. */
+const scanning = (summary: UsageSummary | null) =>
+  summary?.sources.some(({ refreshing }) => refreshing === true) === true;
+
 /** Both reads came back from the machine itself this session. */
 const answered = (
   usage: EnvironmentUsageStatus,
@@ -47,8 +51,8 @@ const answered = (
   usage.summary !== null && usage.error === null && history?.loaded === true;
 
 /**
- * The year's reads, with a machine that can't answer read from what it last reported instead.
- * `cachedAt` dates those, so nothing old passes for live. A machine in `waiting` may still answer.
+ * The year's reads, with what a machine last reported in place of a machine that can't answer, and
+ * beside the others for one no longer connected. A machine in `waiting` may still answer.
  */
 export function withSnapshots(
   reads: MachineReads,
@@ -56,40 +60,116 @@ export function withSnapshots(
   waiting: (environmentId: EnvironmentId) => boolean,
 ) {
   const historyOf = new Map(reads.history.map((history) => [history.environmentId, history]));
-  const used = new Map<EnvironmentId, WrappedSnapshot>();
+  const connected = new Set(reads.usage.map(({ environmentId }) => environmentId));
+  const unreachable = new Map<EnvironmentId, WrappedSnapshot>();
   for (const usage of reads.usage) {
     const { environmentId } = usage;
     const snapshot = snapshots.get(environmentId);
     if (snapshot === undefined || !usable(snapshot.usage)) continue;
     if (answered(usage, historyOf.get(environmentId)) || waiting(environmentId)) continue;
-    used.set(environmentId, snapshot);
+    unreachable.set(environmentId, snapshot);
   }
+  const disconnected = [...snapshots.values()].filter(
+    ({ environmentId, usage }) => !connected.has(environmentId) && usable(usage),
+  );
+  const used = [...unreachable.values(), ...disconnected];
   return {
-    usage: reads.usage.map((usage): EnvironmentUsageStatus => {
-      const snapshot = used.get(usage.environmentId);
-      return snapshot === undefined
-        ? usage
-        : { ...usage, isPending: false, error: null, summary: snapshot.usage };
-    }),
-    history: reads.history.map((history): ReadThreads => {
-      const snapshot = used.get(history.environmentId);
-      return snapshot === undefined
-        ? history
-        : { ...history, threads: snapshot.threads, complete: snapshot.complete };
-    }),
+    usage: [
+      ...reads.usage.map((usage): EnvironmentUsageStatus => {
+        const snapshot = unreachable.get(usage.environmentId);
+        return snapshot === undefined
+          ? usage
+          : { ...usage, isPending: false, error: null, summary: snapshot.usage };
+      }),
+      ...disconnected.map(({ environmentId, label, usage }): EnvironmentUsageStatus => ({
+        environmentId,
+        label,
+        isPending: false,
+        canReadDiagnostics: true,
+        isConnected: false,
+        error: null,
+        summary: usage,
+      })),
+    ],
+    history: [
+      ...reads.history.map((history): ReadThreads => {
+        const snapshot = unreachable.get(history.environmentId);
+        return snapshot === undefined
+          ? history
+          : { ...history, threads: snapshot.threads, complete: snapshot.complete };
+      }),
+      ...disconnected.map(({ environmentId, label, threads, complete }): ReadThreads => ({
+        environmentId,
+        label,
+        threads,
+        complete,
+      })),
+    ],
     projects:
-      used.size === 0
+      used.length === 0
         ? reads.projects
         : [
-            ...reads.projects.filter(({ environmentId }) => !used.has(environmentId)),
-            ...[...used.values()].flatMap(({ projects }) => projects),
+            ...reads.projects.filter(({ environmentId }) => !unreachable.has(environmentId)),
+            ...used.flatMap(({ projects }) => projects),
           ],
-    cachedAt: new Map([...used].map(([environmentId, { savedAt }]) => [environmentId, savedAt])),
+    /** When each machine read from a snapshot last reported, so nothing old passes for live. */
+    cachedAt: new Map(used.map(({ environmentId, savedAt }) => [environmentId, savedAt])),
+    /** The ones among them that should have answered. The others were disconnected on purpose. */
+    unreachable: new Map(
+      [...unreachable].map(([environmentId, { savedAt }]) => [environmentId, savedAt]),
+    ),
   };
+}
+
+/** Why a year has nothing to show: no machine to read it from, none that answered, or no activity. */
+export function emptyYear(
+  usage: readonly Pick<EnvironmentUsageStatus, "summary">[],
+): "disconnected" | "unreachable" | "unused" {
+  if (usage.length === 0) return "disconnected";
+  return usage.every(({ summary }) => summary === null) ? "unreachable" : "unused";
+}
+
+/** What each machine last reported, whichever year that was about. */
+export function latestSnapshots(
+  saved: ReadonlyMap<number, ReadonlyMap<EnvironmentId, WrappedSnapshot>> | null,
+): ReadonlyMap<EnvironmentId, WrappedSnapshot> {
+  const latest = new Map<EnvironmentId, WrappedSnapshot>();
+  for (const year of saved?.values() ?? []) {
+    for (const snapshot of year.values()) {
+      const known = latest.get(snapshot.environmentId);
+      if (!usable(snapshot.usage) || (known && known.savedAt >= snapshot.savedAt)) continue;
+      latest.set(snapshot.environmentId, snapshot);
+    }
+  }
+  return latest;
 }
 
 /** Threads change as agents work, so between usage reads a machine is saved this often at most. */
 const SAVE_EVERY_MS = 60_000;
+
+interface SettledRead {
+  readonly usage: EnvironmentUsageStatus;
+  readonly history: EnvironmentWrappedHistory;
+  readonly summary: UsageSummary;
+}
+
+/** The machines whose year came back whole: a scan still under way would pass for all of it. */
+function settledReads(reads: Pick<MachineReads, "usage" | "history">): readonly SettledRead[] {
+  const historyOf = new Map(reads.history.map((history) => [history.environmentId, history]));
+  return reads.usage.flatMap((usage): SettledRead[] => {
+    const history = historyOf.get(usage.environmentId);
+    const { summary } = usage;
+    return summary !== null &&
+      usable(summary) &&
+      answered(usage, history) &&
+      usage.isConnected &&
+      !usage.isPending &&
+      !history.isPending &&
+      !scanning(summary)
+      ? [{ usage, history, summary }]
+      : [];
+  });
+}
 
 /** The machines that finished reading live and have something newer to keep. */
 export function snapshotsToSave(
@@ -98,18 +178,8 @@ export function snapshotsToSave(
   saved: ReadonlyMap<EnvironmentId, WrappedSnapshot>,
   now: Date,
 ): readonly WrappedSnapshot[] {
-  const historyOf = new Map(reads.history.map((history) => [history.environmentId, history]));
-  return reads.usage.flatMap((usage): WrappedSnapshot[] => {
-    const { environmentId, label, summary } = usage;
-    const history = historyOf.get(environmentId);
-    if (summary === null || !usable(summary) || !answered(usage, history)) return [];
-    // A scan still under way would be kept as if it were the machine's whole year.
-    const settled =
-      usage.isConnected &&
-      !usage.isPending &&
-      !history.isPending &&
-      !summary.sources.some(({ refreshing }) => refreshing === true);
-    if (!settled) return [];
+  return settledReads(reads).flatMap(({ usage, history, summary }): WrappedSnapshot[] => {
+    const { environmentId, label } = usage;
     const last = saved.get(environmentId);
     if (last !== undefined) {
       if (last.complete && !history.complete) return [];
@@ -128,6 +198,29 @@ export function snapshotsToSave(
         projects: reads.projects.filter((project) => project.environmentId === environmentId),
       },
     ];
+  });
+}
+
+/**
+ * The machines with nothing more to say about the year: ones read and saved in full, and ones that
+ * never will be, such as a link without access to usage or a machine that can't be reached. A
+ * machine in `waiting` may still answer.
+ */
+export function finishedMachines(
+  reads: Pick<MachineReads, "usage" | "history">,
+  saved: ReadonlyMap<EnvironmentId, WrappedSnapshot>,
+  waiting: (environmentId: EnvironmentId) => boolean,
+): readonly EnvironmentId[] {
+  const settled = new Map(settledReads(reads).map((read) => [read.usage.environmentId, read]));
+  return reads.usage.flatMap(({ environmentId, isConnected, summary }) => {
+    const read = settled.get(environmentId);
+    const last = saved.get(environmentId);
+    const finished =
+      read === undefined
+        ? !waiting(environmentId) && !(isConnected && scanning(summary))
+        : last !== undefined &&
+          (last.usage === read.summary || (last.complete && !read.history.complete));
+    return finished ? [environmentId] : [];
   });
 }
 

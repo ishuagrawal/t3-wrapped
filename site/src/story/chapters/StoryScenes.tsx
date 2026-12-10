@@ -15,12 +15,14 @@ export function IntroScene({
 }: {
   year: number;
   accent: string;
+  /** Null until it's known what the cover offers; the words wait, since it decides where they sit. */
   action: ReactNode;
   footnote: ReactNode;
 }) {
   return (
     <SceneFrame>
       <SceneHeader
+        className={action === null ? "invisible" : ""}
         title={
           <T>
             <Line>Your year</Line>
@@ -37,7 +39,7 @@ export function IntroScene({
           <p
             data-wrapped-in=""
             style={vars({ "--i": 5 })}
-            className="mt-6 max-w-[52ch] text-xs leading-relaxed text-balance text-(--w-faint)"
+            className="mt-5 text-xs leading-relaxed text-balance text-(--w-faint)"
           >
             {footnote}
           </p>

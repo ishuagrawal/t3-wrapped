@@ -6,14 +6,13 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import type { WrappedSnapshot } from "../story/stats/snapshots";
 
 /**
- * What each computer last reported, kept in this browser so the story still has it when that
- * computer is asleep or its link is gone. Its own database: the connection runtime's schema is
- * the app's to change.
+ * What each computer last reported, kept in this browser so the story still has it once that
+ * computer is disconnected or asleep. Reports only: nothing here can reach a computer.
  */
 export const DATABASE_NAME = "t3wrapped:snapshot-cache";
 const DATABASE_VERSION = 1;
@@ -179,9 +178,7 @@ export function createSnapshotCache(store: SnapshotStore = indexedDbSnapshotStor
 
 export type SnapshotCache = ReturnType<typeof createSnapshotCache>;
 
-/** The cache's snapshots, or null until this browser's copy has been read. */
+/** The cache's snapshots, or null until `load` has read this browser's copy. */
 export function useSnapshots(cache: SnapshotCache): Saved | null {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads this browser's database once the page is up
-  useEffect(() => void cache.load(), [cache]);
   return useSyncExternalStore(cache.subscribe, cache.getSnapshot);
 }

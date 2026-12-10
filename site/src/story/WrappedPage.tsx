@@ -1,4 +1,4 @@
-import { T, useGT } from "@t3-wrapped/text";
+import { T, useGT, Var } from "@t3-wrapped/text";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -23,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   lazy,
@@ -65,6 +66,9 @@ import { WrappedButton, WrappedNudge } from "./controls";
 import { createWrappedMusic, usePageVisible, useWrappedMusicMuted } from "./audio/music";
 import { saveWrappedCard } from "./art/shareCard";
 import {
+  emptyYear,
+  finishedMachines,
+  latestSnapshots,
   missingMachines,
   snapshotsToSave,
   withSnapshots,
@@ -188,6 +192,7 @@ interface Story {
   readonly year: number;
   readonly stats: WrappedStats;
   readonly untilDay: string;
+  readonly projects: readonly EnvironmentProject[];
   /** Why some activity may be left out; empty when every read came back whole. */
   readonly gaps: readonly WrappedGap[];
 }
@@ -246,13 +251,13 @@ function WrappedGapNote({ gaps }: { readonly gaps: readonly WrappedGap[] }) {
         }[gap.kind];
   const fix = (gap: WrappedGap) =>
     ({
-      unreported: gt`Open T3 Code on it, then reload.`,
+      unreported: gt`Open T3 Code on it, or connect it again.`,
       snapshot: gt`It can't be reached right now. Open T3 Code on it, or refresh it with your T3 agent.`,
-      outdated: gt`Update T3 Code on it, then reload.`,
+      outdated: gt`Update T3 Code on it, then connect it again.`,
       access: gt`Allow access when T3 Code asks.`,
       unread: gt`Check that T3 Code can read its log folder.`,
-      refreshing: gt`Reload in a moment.`,
-      threads: gt`Reload to try again.`,
+      refreshing: gt`Connect again in a moment.`,
+      threads: gt`Connect it again to try again.`,
     })[gap.kind];
   return (
     <section role="note" aria-labelledby="wrapped-gaps" data-wrapped-gaps="">
@@ -308,21 +313,24 @@ interface LeavingTurn {
 function WrappedStory({
   live,
   pending,
-  unreachable,
+  empty,
   coverage,
   years,
   year,
   onYearChange,
+  doneMachines,
   standalone,
 }: {
   live: Story | null;
   pending: boolean;
-  /** Nothing answered, so an empty year means nothing about the reader's activity. */
-  unreachable: boolean;
+  /** What it means when there is nothing to show. */
+  empty: ReturnType<typeof emptyYear>;
   coverage: WrappedCoverage;
   years: readonly number[];
   year: number;
   onYearChange: (year: number) => void;
+  /** The connected machines it is done with, as sorted JSON so the same ones compare equal. */
+  doneMachines: string;
   standalone?: WrappedStandalone | undefined;
 }) {
   const gt = useGT();
@@ -345,6 +353,7 @@ function WrappedStory({
   const [backdrops, setBackdrops] = useState<Readonly<Record<string, BackdropBitmaps>>>({});
   const backdropSession = useRef<WrappedBackdropSession | null>(null);
   const activeSceneRef = useRef<SceneId>("intro");
+  const waiting = standalone?.waiting === true;
   // While the site is setting up, its cover has a second sky that frames the walkthrough clip. Both
   // are drawn ahead, so opening the steps crossfades between them.
   const setupCover = standalone?.coverAction != null;
@@ -353,14 +362,21 @@ function WrappedStory({
   const activeStage = useRef<HTMLDivElement>(null);
   const coverRects = useRef<Map<Element, number> | null>(null);
   // The Start button rises in when it replaces the setup, not on a plain page load.
-  const [setupAtLoad] = useState(setupCover);
+  const [setupAtLoad, setSetupAtLoad] = useState(waiting ? null : setupCover);
+  if (setupAtLoad === null && !waiting) setSetupAtLoad(setupCover);
   const coverGlide = useRef<{ layout: string; size: string } | null>(null);
   // The site's cover reads as one page: no chapter bar or counter until the story starts. Hidden,
   // not removed, so the stage keeps its size when it does.
   const bareCover = standalone !== undefined && story === null;
 
   const current: Story = story ??
-    live ?? { year, stats: EMPTY_WRAPPED_STATS, untilDay: `${year}-12-31`, gaps: [] };
+    live ?? {
+      year,
+      stats: EMPTY_WRAPPED_STATS,
+      untilDay: `${year}-12-31`,
+      projects: [],
+      gaps: [],
+    };
 
   const labels = useWrappedLabels(current.stats, current.year);
   // Until the reader's activity loads, every chapter is a placeholder and the real count is unknown.
@@ -409,6 +425,15 @@ function WrappedStory({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the audio element when Wrapped closes
   useEffect(() => () => music.dispose(), [music]);
 
+  const finished = story !== null && index === LAST;
+  const onFinished = standalone?.onFinished;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends live connections once the story has been read to its end, however it got there
+  useEffect(() => {
+    if (!finished) return;
+    const machines = JSON.parse(doneMachines) as readonly EnvironmentId[];
+    if (machines.length > 0) onFinished?.(machines);
+  }, [finished, doneMachines, onFinished]);
+
   // Schedule all chapter backdrops off the main thread in priority order: current, next, rest.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes prioritized scene list to the off-thread backdrop worker
   useEffect(() => {
@@ -442,7 +467,7 @@ function WrappedStory({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the cover's laid-out DOM to animate between layouts
   useLayoutEffect(() => {
     const stage = activeStage.current;
-    if (!stage || sceneId !== "intro") {
+    if (!stage || sceneId !== "intro" || waiting) {
       coverRects.current = null;
       coverGlide.current = null;
       return;
@@ -496,7 +521,7 @@ function WrappedStory({
         easing: fades ? "linear" : "cubic-bezier(0.77, 0, 0.175, 1)",
       });
     }
-  }, [coverLayout, sizeKey, sceneId]);
+  }, [coverLayout, sizeKey, sceneId, waiting]);
 
   // The modal mounts the stage after this component, so measure it once it exists.
   const measure = (element: HTMLElement) =>
@@ -518,7 +543,13 @@ function WrappedStory({
         ? gt`Some activity is from earlier`
         : gt`Some activity missing`;
   const visibleSource =
-    story || live ? source : pending ? gt`Checking your activity` : gt`No recorded activity yet`;
+    story || live
+      ? source
+      : pending
+        ? gt`Checking your activity`
+        : empty === "disconnected"
+          ? gt`Not connected`
+          : gt`No recorded activity yet`;
 
   const transitionTo = (
     nextIndex: number,
@@ -666,11 +697,18 @@ function WrappedStory({
       {startable && startable.gaps.length > 0 ? <WrappedGapNote gaps={startable.gaps} /> : null}
       {!story && !live ? (
         <div className="basis-full">
-          <p className="max-w-[39ch] text-xs leading-relaxed text-muted-foreground">
+          <p className="max-w-[39ch] text-xs leading-relaxed text-(--w-muted)">
             {pending ? (
               <T>Looking for activity from your connected providers.</T>
-            ) : unreachable ? (
-              <T>T3 Code didn't answer, so your activity couldn't be read. Open it, then reload.</T>
+            ) : empty === "disconnected" ? (
+              <T>
+                Connect to T3 Code to read <Var>{year}</Var>.
+              </T>
+            ) : empty === "unreachable" ? (
+              <T>
+                T3 Code didn't answer, so your activity couldn't be read. Open it, then connect
+                again.
+              </T>
             ) : (
               <T>No usage was reported for this year.</T>
             )}
@@ -737,7 +775,7 @@ function WrappedStory({
             </span>
             {story ? (
               <span className="font-mono text-xs text-muted-foreground">{story.year}</span>
-            ) : setupCover ? null : (
+            ) : waiting || setupCover ? null : (
               <Suspense
                 fallback={
                   <span className={selectTriggerVariants({ variant: "ghost", size: "compact" })}>
@@ -750,7 +788,7 @@ function WrappedStory({
                   year={year}
                   years={years}
                   onYearChange={onYearChange}
-                  rises={setupAtLoad}
+                  rises={setupAtLoad === true}
                 />
               </Suspense>
             )}
@@ -761,7 +799,7 @@ function WrappedStory({
               data-wrapped-in={setupAtLoad && !setupCover ? "" : undefined}
               className="max-w-[14ch] text-end font-mono text-3xs leading-tight text-muted-foreground uppercase sm:max-w-[19ch] sm:text-2xs"
             >
-              {setupCover ? null : visibleSource}
+              {waiting || setupCover ? null : visibleSource}
             </span>
           </div>
         </header>
@@ -924,6 +962,7 @@ function WrappedStory({
                     year={leaving.story.year}
                     labels={labels}
                     untilDay={leaving.story.untilDay}
+                    projects={leaving.story.projects}
                     introAction={introAction}
                     introFootnote={introFootnote}
                   />
@@ -944,7 +983,8 @@ function WrappedStory({
                   year={current.year}
                   labels={labels}
                   untilDay={current.untilDay}
-                  introAction={introAction}
+                  projects={current.projects}
+                  introAction={waiting ? null : introAction}
                   introFootnote={introFootnote}
                 />
               </div>
@@ -1098,13 +1138,14 @@ function WrappedPageContent({
       environments: reads.usage,
       contractMismatches: merged.contractMismatches,
       history: reads.history,
-      cachedAt: reads.cachedAt,
+      unreachable: reads.unreachable,
     });
     if (stats.totalTokens > 0 || stats.threads > 0) {
       live = {
         year,
         stats,
         untilDay,
+        projects: reads.projects,
         gaps,
       };
     }
@@ -1113,19 +1154,28 @@ function WrappedPageContent({
   const linked = useLinkedMachines();
   const coverage: WrappedCoverage = {
     cachedAt: reads.cachedAt,
-    missing: missingMachines(new Set(presentations.keys()), linked, reads.history),
+    missing: missingMachines(
+      new Set([...presentations.keys(), ...latestSnapshots(cache?.saved ?? null).keys()]),
+      linked,
+      reads.history,
+    ),
   };
+
+  const done = finishedMachines({ usage: usage.environments, history }, saved, (environmentId) =>
+    waiting.has(environmentId),
+  );
 
   return (
     <>
       <WrappedStory
         live={live}
         pending={!ready}
-        unreachable={reads.usage.length > 0 && reads.usage.every(({ summary }) => summary === null)}
+        empty={emptyYear(reads.usage)}
         coverage={coverage}
         years={years}
         year={year}
         onYearChange={onYearChange}
+        doneMachines={JSON.stringify(done.toSorted())}
         standalone={standalone}
       />
     </>
@@ -1136,13 +1186,15 @@ const NO_SNAPSHOTS: ReadonlyMap<EnvironmentId, WrappedSnapshot> = new Map();
 
 /** Which computers the story is read from, beyond the ones answering now. */
 export interface WrappedCoverage {
-  /** When each computer read from an earlier snapshot was last reached, as ISO text. */
+  /** When each computer read from a snapshot last reported, as ISO text. */
   readonly cachedAt: ReadonlyMap<EnvironmentId, string>;
   readonly missing: MissingMachines;
 }
 
 /** For a build hosted outside the app: the cover gets its own action and small print, and no close. */
 export interface WrappedStandalone {
+  /** It isn't known yet what the cover offers, so it shows only its sky and the year. */
+  readonly waiting?: boolean;
   /** Replaces the cover's small print; null leaves none. */
   readonly coverNote: (coverage: WrappedCoverage) => ReactNode;
   /** Replaces the Start button while set. */
@@ -1157,6 +1209,8 @@ export interface WrappedStandalone {
     readonly saved: ReadonlyMap<number, ReadonlyMap<EnvironmentId, WrappedSnapshot>> | null;
     readonly save: (snapshot: WrappedSnapshot) => void;
   };
+  /** Given the machines that have nothing more to add, once the story reaches its end. */
+  readonly onFinished?: ((machines: readonly EnvironmentId[]) => void) | undefined;
 }
 
 export function WrappedPage({ standalone }: { readonly standalone?: WrappedStandalone } = {}) {

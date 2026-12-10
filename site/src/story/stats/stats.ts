@@ -41,8 +41,8 @@ export interface WrappedGapInput {
     readonly label: string;
     readonly complete: boolean;
   }[];
-  /** When each machine read from an earlier snapshot was last reached, as ISO text. */
-  readonly cachedAt?: ReadonlyMap<string, string>;
+  /** When each machine that can't be reached last reported, as ISO text, if that stands in for it. */
+  readonly unreachable?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -55,7 +55,7 @@ export function activityGaps(input: WrappedGapInput): readonly WrappedGap[] {
     gaps.set(`${gap.kind}:${"provider" in gap ? gap.provider : gap.machine}`, gap);
   const silent = new Set<string>();
   for (const { environmentId, label, summary, error } of input.environments) {
-    const savedAt = input.cachedAt?.get(environmentId);
+    const savedAt = input.unreachable?.get(environmentId);
     if (savedAt !== undefined) {
       add({ kind: "snapshot", machine: label, savedAt });
     } else if (summary === null || error !== null) {

@@ -1,3 +1,4 @@
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ReactNode } from "react";
 
 import type { WrappedLabels } from "../labels";
@@ -91,6 +92,7 @@ export function WrappedScene({
   year,
   labels,
   untilDay,
+  projects,
   introAction,
   introFootnote,
 }: {
@@ -100,10 +102,11 @@ export function WrappedScene({
   year: number;
   labels: WrappedLabels;
   untilDay: string;
+  projects: readonly EnvironmentProject[];
   introAction: ReactNode;
   introFootnote: ReactNode;
 }) {
-  const props = { chapter, stats, year, untilDay, labels };
+  const props = { chapter, stats, year, untilDay, labels, projects };
   const accent = TONES[SCENE_TONE[id]].accent;
   switch (id) {
     case "intro":

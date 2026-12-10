@@ -8,9 +8,7 @@ import * as ConnectionPlatform from "./platform";
 
 const layerConnection = ShellSnapshotLoader.layer.pipe(
   Layer.provideMerge(Connection.layer),
-  Layer.provideMerge(
-    Layer.mergeAll(Runtime.layer, ConnectionPlatform.layer.pipe(Layer.provide(Runtime.layer))),
-  ),
+  Layer.provideMerge(Layer.mergeAll(Runtime.layer, ConnectionPlatform.layer)),
 );
 
 export const connectionAtomRuntime = Atom.runtime(layerConnection);

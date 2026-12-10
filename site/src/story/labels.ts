@@ -1,4 +1,5 @@
 import { useGT, useLocale } from "@t3-wrapped/text";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
 import type { WrappedStats } from "./stats/stats";
 
@@ -257,4 +258,6 @@ export interface SceneProps {
   readonly year: number;
   readonly untilDay: string;
   readonly labels: WrappedLabels;
+  /** The projects the story's threads belong to. */
+  readonly projects: readonly EnvironmentProject[];
 }

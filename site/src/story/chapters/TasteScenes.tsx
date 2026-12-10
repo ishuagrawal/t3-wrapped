@@ -6,7 +6,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { observeResize } from "../../t3code/lib/observeResize";
 import { cn } from "../../t3code/lib/utils";
 import { T3_WORDMARK_PATH } from "../../t3code/components/T3Wordmark";
-import { useProjects } from "../../t3code/state/projects";
 import { shortModelName, type SceneProps } from "../labels";
 import {
   Chip,
@@ -46,9 +45,8 @@ const pct = (fraction: number) => `${Math.max(0, Math.min(100, fraction * 100))}
 /** The "+N more" tile lets the sky through, since it isn't a project; any clearer and stars fight its text. */
 const REST_TINT = "rgb(104 92 190 / 0.62)";
 
-export function ThreadsScene({ stats, labels }: SceneProps) {
+export function ThreadsScene({ stats, labels, projects }: SceneProps) {
   const { number, compact } = labels;
-  const projects = useProjects();
   const byKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project]),
   );

@@ -60,7 +60,7 @@ export function clientPresentationMetadata(input: {
   readonly identity: BrowserIdentity;
 }): AuthClientPresentationMetadata {
   return {
-    label: "T3 Code Web",
+    label: "T3 Wrapped",
     deviceType: browserDeviceType(input.identity),
     os: browserClientOs(input.identity),
     surface: "web",

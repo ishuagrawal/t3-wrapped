@@ -5,6 +5,10 @@ website. It connects to T3 Code running on your own computers, one or several, a
 from them; nothing is uploaded or collected. Work that appears on more than one computer, such as a
 thread handed from one to another, is counted once.
 
+Connections last only as long as they're needed. Their credentials stay in memory, and they end when
+the story reaches its last chapter, on Disconnect, or when the tab closes. What each computer
+reported stays in the browser, so the story still plays.
+
 Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
 ## Layout

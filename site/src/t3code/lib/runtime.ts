@@ -1,6 +1,7 @@
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import { RelayWebClientId } from "@t3tools/contracts/relay";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
 
@@ -16,16 +17,12 @@ const layerManagedRelay = ManagedRelay.layer({
 }).pipe(
   Layer.provideMerge(
     DpopProof.layerSigner({
-      keyStore: "indexed-db",
-      loadOrCreateKey: Dpop.loadOrCreateProofKey(),
+      keyStore: "memory",
+      loadOrCreateKey: Effect.flatMap(Dpop.EphemeralProofKey, (key) => key.getOrCreate),
     }),
   ),
-  Layer.provide(Layer.mergeAll(layerHttpClient, Dpop.layer)),
+  // Merged, so what signs with the proof key and what discards it share one.
+  Layer.provideMerge(Layer.mergeAll(layerHttpClient, Dpop.layer)),
 );
 
-export const layer = Layer.mergeAll(
-  layerHttpClient,
-  Dpop.layer,
-  Socket.layerWebSocketConstructorGlobal,
-  layerManagedRelay,
-);
+export const layer = Layer.mergeAll(Socket.layerWebSocketConstructorGlobal, layerManagedRelay);

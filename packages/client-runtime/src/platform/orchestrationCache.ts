@@ -1,14 +1,6 @@
-import { EnvironmentId, OrchestrationV2ShellSnapshotJson } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export const ORCHESTRATION_CACHE_SCHEMA_VERSION = 3 as const;
-
-/**
- * The server snapshot the cached rows descend from. Written only for rows that have one, so a
- * cache from before it existed decodes and never resumes.
- */
+/** The server snapshot a shell's rows descend from. */
 export const ShellCacheOrigin = Schema.Struct({
   serverVersion: Schema.String,
   databaseMigration: Schema.NullOr(Schema.Int),
@@ -18,17 +10,3 @@ export const ShellCacheOrigin = Schema.Struct({
   snapshotAt: Schema.Number,
 });
 export type ShellCacheOrigin = typeof ShellCacheOrigin.Type;
-
-export const StoredOrchestrationShellSnapshot = Schema.Struct({
-  schemaVersion: Schema.Literal(ORCHESTRATION_CACHE_SCHEMA_VERSION),
-  environmentId: EnvironmentId,
-  snapshot: OrchestrationV2ShellSnapshotJson,
-  origin: Schema.optionalKey(ShellCacheOrigin),
-});
-
-export function decodeOrDiscardOrchestrationCache<A, E, R, E2, R2>(
-  decode: Effect.Effect<Option.Option<A>, E, R>,
-  discard: Effect.Effect<void, E2, R2>,
-) {
-  return decode.pipe(Effect.catch(() => discard.pipe(Effect.as(Option.none<A>()))));
-}
