@@ -1,0 +1,15 @@
+{
+  "name": "@t3-wrapped/text",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0"
+  }
+}

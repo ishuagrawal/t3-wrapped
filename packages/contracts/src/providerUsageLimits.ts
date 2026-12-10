@@ -68,12 +68,6 @@ export const ServerProviderUsageLimits = Schema.Struct({
 });
 export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
 
-/** Partial updates merge windows by id; omitted windows remain unchanged. */
-export const ProviderUsageLimitsUpdate = Schema.Struct({
-  windows: Schema.Array(ServerProviderUsageWindow),
-});
-export type ProviderUsageLimitsUpdate = typeof ProviderUsageLimitsUpdate.Type;
-
 export const UsageLimitSourceAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   driver: ProviderDriverKind,
@@ -101,11 +95,6 @@ export const HttpQuotaAccount = Schema.Struct({
   ),
 });
 
-export const HttpQuotaResponse = Schema.Struct({
-  version: Schema.Literal(1),
-  accounts: Schema.Array(HttpQuotaAccount),
-});
-
 export const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
   kind: Schema.Literals(["cliproxy", "http"]),
@@ -126,63 +115,3 @@ export type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;
 export const UsageLimitSourceSnapshots = ForwardCompatibleArray(UsageLimitSourceSnapshot);
 export type UsageLimitSourceSnapshots = typeof UsageLimitSourceSnapshots.Type;
 
-export const UsageLimitSourceConsumeResetCreditInput = Schema.Struct({
-  sourceId: UsageLimitSourceId,
-  accountId: TrimmedNonEmptyString,
-  creditId: TrimmedNonEmptyString,
-});
-export type UsageLimitSourceConsumeResetCreditInput =
-  typeof UsageLimitSourceConsumeResetCreditInput.Type;
-
-export const ProviderConsumeResetCreditInput = Schema.Union([
-  Schema.Struct({
-    instanceId: ProviderInstanceId,
-    creditId: Schema.optional(TrimmedNonEmptyString),
-  }),
-  UsageLimitSourceConsumeResetCreditInput,
-]);
-export type ProviderConsumeResetCreditInput = typeof ProviderConsumeResetCreditInput.Type;
-
-export class UsageLimitSourceError extends Schema.TaggedError<UsageLimitSourceError>()(
-  "UsageLimitSourceError",
-  { detail: Schema.String },
-) {
-  override get message(): string {
-    return this.detail;
-  }
-}
-
-export const ProviderConsumeResetCreditOutcome = Schema.Literals([
-  "reset",
-  "nothingToReset",
-  "noCredit",
-  "alreadyRedeemed",
-]);
-export type ProviderConsumeResetCreditOutcome = typeof ProviderConsumeResetCreditOutcome.Type;
-
-export const ProviderConsumeResetCreditResult = Schema.Struct({
-  outcome: ProviderConsumeResetCreditOutcome,
-  warning: Schema.optional(TrimmedNonEmptyString),
-});
-export type ProviderConsumeResetCreditResult = typeof ProviderConsumeResetCreditResult.Type;
-
-export const UsageLimitsReport = Schema.Struct({
-  createdAt: IsoDateTime,
-  accounts: Schema.Array(
-    Schema.Struct({
-      id: TrimmedNonEmptyString,
-      driver: ProviderDriverKind,
-      label: TrimmedNonEmptyString,
-      plan: Schema.optional(TrimmedNonEmptyString),
-      email: Schema.optional(TrimmedNonEmptyString),
-      sourceLabel: Schema.optional(TrimmedNonEmptyString),
-      instanceId: Schema.optional(ProviderInstanceId),
-      resetCreditInput: Schema.optional(ProviderConsumeResetCreditInput),
-      displayName: Schema.optional(Schema.String),
-      accentColor: Schema.optional(Schema.String),
-      limits: ServerProviderUsageLimits,
-    }),
-  ),
-  notices: Schema.Array(Schema.String),
-});
-export type UsageLimitsReport = typeof UsageLimitsReport.Type;

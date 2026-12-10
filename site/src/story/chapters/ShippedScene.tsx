@@ -1,7 +1,7 @@
-import { Plural, T, Var } from "gt-react";
+import { GitMergeIcon } from "lucide-react";
+import { Plural, T, Var } from "@t3-wrapped/text";
 
 import { cn } from "../../t3code/lib/utils";
-import { PullRequestGlyph } from "../../t3code/components/pullRequest/pullRequestIcons";
 import type { SceneProps } from "../labels";
 import {
   Chip,
@@ -506,7 +506,7 @@ export function ShippedScene({
         }
       >
         <div className="mt-7 flex flex-wrap gap-2">
-          <Chip i={5} tone="accent" icon={<PullRequestGlyph.merged />}>
+          <Chip i={5} tone="accent" icon={<GitMergeIcon />}>
             <T>
               <Var>
                 <Stat>{percent.format(merged / (stats.pullRequests || 1))}</Stat>
@@ -532,7 +532,7 @@ export function ShippedScene({
             className="mt-6 flex max-w-md items-center gap-3 rounded-2xl bg-(--w-panel) p-3 ring-1 ring-(--w-line) ring-inset"
           >
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-(--w-fg) text-(--w-bg)">
-              <PullRequestGlyph.merged className="size-5" />
+              <GitMergeIcon className="size-5" />
             </span>
             <span className="min-w-0">
               <span className="block font-mono text-xs font-semibold text-(--w-muted)">

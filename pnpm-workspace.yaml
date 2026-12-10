@@ -7,8 +7,6 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
   effect: 4.1.6
-  micromark: 4.0.2
-  micromark-extension-gfm-table: 2.1.1
   tailwindcss: 4.3.3
   "@tailwindcss/node": 4.3.3
   "@tailwindcss/oxide": 4.3.3

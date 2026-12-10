@@ -1,4 +1,4 @@
-import { Plural, T, useGT, Var } from "gt-react";
+import { Plural, T, useGT, Var } from "@t3-wrapped/text";
 import { useId, useState } from "react";
 
 import { cn } from "../../t3code/lib/utils";

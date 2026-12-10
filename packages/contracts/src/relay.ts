@@ -229,44 +229,6 @@ export const RelayEnvironmentConfigRequest = Schema.Struct({
 });
 export type RelayEnvironmentConfigRequest = typeof RelayEnvironmentConfigRequest.Type;
 
-const RelaySignedJwtRegisteredClaims = {
-  iss: TrimmedNonEmptyString,
-  aud: TrimmedNonEmptyString,
-  sub: TrimmedNonEmptyString,
-  jti: TrimmedNonEmptyString,
-  iat: Schema.Int,
-  exp: Schema.Int,
-} as const;
-
-export const RelayManagedEndpointRecoveryProofPayload = Schema.Union([
-  Schema.Struct({
-    ...RelaySignedJwtRegisteredClaims,
-    action: Schema.Literal("register"),
-    environmentId: EnvironmentId,
-    cloudUserId: TrimmedNonEmptyString,
-    tunnelId: TrimmedNonEmptyString,
-    origin: RelayManagedEndpointOrigin,
-  }),
-  Schema.Struct({
-    ...RelaySignedJwtRegisteredClaims,
-    action: Schema.Literal("recover"),
-    environmentId: EnvironmentId,
-    cloudUserId: TrimmedNonEmptyString,
-    origin: RelayManagedEndpointOrigin,
-  }),
-]);
-export type RelayManagedEndpointRecoveryProofPayload =
-  typeof RelayManagedEndpointRecoveryProofPayload.Type;
-
-export const RelayAgentActivityPublishProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  state: Schema.NullOr(RelayAgentActivityState),
-});
-export type RelayAgentActivityPublishProofPayload =
-  typeof RelayAgentActivityPublishProofPayload.Type;
-
 export const RelayAgentActivityPublishRequest = Schema.Struct({
   state: Schema.NullOr(RelayAgentActivityState).annotate({
     description: "Current agent-awareness state, or null to remove the published state.",
@@ -276,24 +238,6 @@ export const RelayAgentActivityPublishRequest = Schema.Struct({
   }),
 }).annotate({ description: "Publishes a signed agent-awareness update from an environment." });
 export type RelayAgentActivityPublishRequest = typeof RelayAgentActivityPublishRequest.Type;
-
-export const RelayEnvironmentLinkScope = Schema.Literals([
-  "agent_activity_notifications",
-  "managed_tunnels",
-]);
-export type RelayEnvironmentLinkScope = typeof RelayEnvironmentLinkScope.Type;
-
-export const RelayEnvironmentLinkProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  challenge: TrimmedNonEmptyString,
-  descriptor: ExecutionEnvironmentDescriptor,
-  environmentId: EnvironmentId,
-  environmentPublicKey: TrimmedNonEmptyString,
-  endpoint: RelayManagedEndpoint,
-  origin: RelayManagedEndpointOrigin,
-  scopes: Schema.Array(RelayEnvironmentLinkScope),
-});
-export type RelayEnvironmentLinkProofPayload = typeof RelayEnvironmentLinkProofPayload.Type;
 
 export const RelayEnvironmentLinkProof = TrimmedNonEmptyString;
 export type RelayEnvironmentLinkProof = typeof RelayEnvironmentLinkProof.Type;
@@ -761,7 +705,7 @@ export const RelayJwtSubjectTokenType = "urn:ietf:params:oauth:token-type:jwt" a
 export const RelayAccessTokenType = "urn:ietf:params:oauth:token-type:access_token" as const;
 export const RelayPublicClientId = Schema.Literals(["t3-mobile", "t3-web"]);
 export type RelayPublicClientId = typeof RelayPublicClientId.Type;
-export const RelayMobileClientId = "t3-mobile" as const;
+
 export const RelayWebClientId = "t3-web" as const;
 
 export const RelayDpopAccessTokenRequest = Schema.Struct({
@@ -855,19 +799,6 @@ export const RelayEnvironmentStatusResponse = Schema.Struct({
 });
 export type RelayEnvironmentStatusResponse = typeof RelayEnvironmentStatusResponse.Type;
 
-export const RelayCloudMintCredentialProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  clientProofKeyThumbprint: TrimmedNonEmptyString,
-  cnf: Schema.Struct({
-    jkt: TrimmedNonEmptyString,
-  }),
-  deviceId: Schema.optional(TrimmedNonEmptyString),
-  nonce: TrimmedNonEmptyString,
-  scope: Schema.Array(Schema.Literal("environment:connect")),
-});
-export type RelayCloudMintCredentialProofPayload = typeof RelayCloudMintCredentialProofPayload.Type;
-
 export const RelayCloudMintCredentialProof = TrimmedNonEmptyString;
 export type RelayCloudMintCredentialProof = typeof RelayCloudMintCredentialProof.Type;
 
@@ -875,25 +806,6 @@ export const RelayCloudMintCredentialRequest = Schema.Struct({
   proof: RelayCloudMintCredentialProof,
 });
 export type RelayCloudMintCredentialRequest = typeof RelayCloudMintCredentialRequest.Type;
-
-export const RelayCloudEnvironmentHealthProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  nonce: TrimmedNonEmptyString,
-  scope: Schema.Array(Schema.Literal("environment:status")),
-});
-export type RelayCloudEnvironmentHealthProofPayload =
-  typeof RelayCloudEnvironmentHealthProofPayload.Type;
-
-/** Verify x-t3-relay-delivery with the relay mint key before trusting delivery id, time, or trace context. */
-export const RelayHookDeliveryProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  deliveryId: TrimmedNonEmptyString,
-  receivedAt: TrimmedNonEmptyString,
-  hookId: TrimmedNonEmptyString,
-});
-export type RelayHookDeliveryProofPayload = typeof RelayHookDeliveryProofPayload.Type;
 
 export const RelayCloudEnvironmentHealthProof = TrimmedNonEmptyString;
 export type RelayCloudEnvironmentHealthProof = typeof RelayCloudEnvironmentHealthProof.Type;
@@ -903,17 +815,6 @@ export const RelayCloudEnvironmentHealthRequest = Schema.Struct({
 });
 export type RelayCloudEnvironmentHealthRequest = typeof RelayCloudEnvironmentHealthRequest.Type;
 
-export const RelayEnvironmentHealthResponseProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  requestNonce: TrimmedNonEmptyString,
-  status: Schema.Literal("online"),
-  descriptor: ExecutionEnvironmentDescriptor,
-  checkedAt: TrimmedNonEmptyString,
-});
-export type RelayEnvironmentHealthResponseProofPayload =
-  typeof RelayEnvironmentHealthResponseProofPayload.Type;
-
 export const RelayEnvironmentHealthResponse = Schema.Struct({
   environmentId: EnvironmentId,
   status: Schema.Literal("online"),
@@ -922,16 +823,6 @@ export const RelayEnvironmentHealthResponse = Schema.Struct({
   proof: TrimmedNonEmptyString,
 });
 export type RelayEnvironmentHealthResponse = typeof RelayEnvironmentHealthResponse.Type;
-
-export const RelayEnvironmentMintResponseProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  clientProofKeyThumbprint: TrimmedNonEmptyString,
-  requestNonce: TrimmedNonEmptyString,
-  credential: TrimmedNonEmptyString,
-});
-export type RelayEnvironmentMintResponseProofPayload =
-  typeof RelayEnvironmentMintResponseProofPayload.Type;
 
 export const RelayEnvironmentMintResponse = Schema.Struct({
   credential: TrimmedNonEmptyString,
@@ -966,8 +857,6 @@ export type RelayOkResponse = typeof RelayOkResponse.Type;
 
 export const RelayT3ChatPlan = Schema.Literals(["free", "pro", "premier"]);
 export type RelayT3ChatPlan = typeof RelayT3ChatPlan.Type;
-
-export const DEFAULT_MANAGED_TUNNEL_LIMIT = 3;
 
 // A linked paid T3 Chat plan raises the default managed tunnel cap.
 export const T3CHAT_PLAN_TUNNEL_LIMITS = { pro: 10, premier: 100 } as const;

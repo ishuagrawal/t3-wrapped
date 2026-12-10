@@ -1,10 +1,10 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { translatableMessage } from "../errors/translatable.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
-import { createCommandPermissions } from "./commandPermissions.ts";
+
 import { followStreamInEnvironment } from "./environmentStreams.ts";
 import { reuseUnchanged } from "./serverConfigProjection.ts";
-export { runStreamInEnvironment, followStreamInEnvironment } from "./environmentStreams.ts";
+export { followStreamInEnvironment } from "./environmentStreams.ts";
 import {
   type ClientGuardedRpcTag,
   EnvironmentId,
@@ -13,7 +13,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import type * as Exit from "effect/Exit";
+
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,20 +24,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { ConnectionAttemptError, SupervisorConnectionState } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import {
-  type EnvironmentRpcInput,
-  type EnvironmentRpcSuccess,
-  type EnvironmentRpcFailure,
-  type EnvironmentRpcStreamFailure,
-  type EnvironmentRpcStreamValue,
-  type EnvironmentSubscriptionRpcTag,
-  type EnvironmentUnaryRpcTag,
-  EnvironmentRpcUnavailableError,
-  request,
-  requestGuarded,
-  RpcPermissionGuard,
-  subscribe,
-} from "../rpc/client.ts";
+import { type EnvironmentRpcInput, type EnvironmentRpcSuccess, type EnvironmentRpcFailure, type EnvironmentUnaryRpcTag, EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as RpcSession from "../rpc/session.ts";
 
@@ -72,17 +59,6 @@ interface EnvironmentAtomOptions<Input, A, E, R> {
     readonly environmentId: EnvironmentIdType;
     readonly input: Input;
   }>;
-}
-
-interface EnvironmentCommandAtomOptions<Input, A, E, R> extends Omit<
-  EnvironmentAtomOptions<Input, A, E, R>,
-  "execute"
-> {
-  readonly execute: (
-    input: Input,
-    registry: AtomRegistry.AtomRegistry,
-    environmentId: EnvironmentIdType,
-  ) => Effect.Effect<A, E, R>;
 }
 
 interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
@@ -125,23 +101,9 @@ export type QueryAnswerHandler<Input, A> = (
   registry: AtomRegistry.AtomRegistry,
 ) => Effect.Effect<void>;
 
-interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
-  readonly sensitiveInput?: boolean;
-  readonly label: string;
-  readonly subscribe: (input: Input) => Stream.Stream<A, E, R>;
-  readonly completeWhen?: (value: A) => boolean;
-  readonly idleTtlMs?: number;
-  /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
-  readonly completedTtlMs?: number;
-}
-
 export type SettledAsyncResult<A, E> = AsyncResult.Success<A, E> | AsyncResult.Failure<A, E>;
 
 export type AtomCommandResult<A, E> = SettledAsyncResult<A, E>;
-
-export type AtomCommandSuccess<R> = R extends AtomCommandResult<infer A, infer _E> ? A : never;
-
-export type AtomCommandFailure<R> = R extends AtomCommandResult<infer _A, infer E> ? E : never;
 
 export interface AtomCommandOptions {
   readonly label?: string;
@@ -388,15 +350,6 @@ export function runAtomCommand<W, A, E>(
   );
 }
 
-export function mapAtomCommandResult<A, E, B>(
-  result: AtomCommandResult<A, E>,
-  map: (value: A) => B,
-): AtomCommandResult<B, E> {
-  return result._tag === "Success"
-    ? AsyncResult.success(map(result.value))
-    : AsyncResult.failure(result.cause);
-}
-
 export function isAtomCommandInterrupted(result: AtomCommandResult<unknown, unknown>): boolean {
   return result._tag === "Failure" && Cause.hasInterruptsOnly(result.cause);
 }
@@ -407,61 +360,6 @@ export function squashAtomCommandFailure(result: {
   const squashed = Cause.squash(result.cause);
   // A server `Effect.die("text")` decodes over RPC as a bare string; callers read `Error`s.
   return typeof squashed === "string" ? new Error(squashed) : squashed;
-}
-
-export async function settleAsyncResult<A, E>(
-  execute: () => Promise<Exit.Exit<A, E>>,
-): Promise<SettledAsyncResult<A, E>> {
-  try {
-    return AsyncResult.fromExit(await execute());
-  } catch (defect) {
-    return AsyncResult.failure(Cause.die(defect));
-  }
-}
-
-export interface AtomQueryOptions extends AtomCommandOptions {
-  /**
-   * Force a fresh execution instead of accepting a value the atom already
-   * holds (e.g. an SWR-cached result within its stale window). Used by
-   * verification flows where a cached failure must not satisfy a retry.
-   */
-  readonly refresh?: boolean;
-}
-
-/**
- * A query atom's settled value. The atom stays mounted while the caller waits, and
- * interrupting the caller releases it.
- */
-export const awaitAtomResult = <A, E>(
-  registry: AtomRegistry.AtomRegistry,
-  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-  options: Pick<AtomQueryOptions, "refresh"> = {},
-): Effect.Effect<A, E> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      yield* AtomRegistry.mount(registry, atom);
-      if (options.refresh) {
-        yield* Effect.sync(() => {
-          const current = registry.get(atom);
-          if (current._tag !== "Initial" && !current.waiting) {
-            registry.refresh(atom);
-          }
-        });
-      }
-      return yield* AtomRegistry.getResult(registry, atom, {
-        suspendOnWaiting: true,
-      });
-    }),
-  );
-
-/** Reads a query atom from outside Effect. Effect callers yield `awaitAtomResult` instead. */
-export function executeAtomQuery<A, E>(
-  registry: AtomRegistry.AtomRegistry,
-  atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
-  options: AtomQueryOptions = {},
-  reporter: AtomCommandReporter = console,
-): Promise<AtomCommandResult<A, E>> {
-  return settleAtEdge(awaitAtomResult(registry, atom, options), options, reporter);
 }
 
 /** Runs an effect on the calling fiber with the services of an atom runtime. */
@@ -516,16 +414,6 @@ export function reportAtomCommandResult(
     }
   } else if (options.reportFailure ?? true) {
     reporter.warn(`[atom-command] ${label} failed`, result.cause);
-  }
-}
-
-export async function settlePromise<A>(
-  execute: () => Promise<A>,
-): Promise<AtomCommandResult<A, never>> {
-  try {
-    return AsyncResult.success(await execute());
-  } catch (defect) {
-    return AsyncResult.failure(Cause.die(defect));
   }
 }
 
@@ -698,13 +586,6 @@ function environmentConnectionAtoms<R, ER>(
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentConnection | null>>;
   connectionAtomsByRuntime.set(runtime, family);
   return family;
-}
-
-export function environmentConnectionAtom<R, ER>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  environmentId: EnvironmentIdType,
-) {
-  return environmentConnectionAtoms(runtime)(environmentId);
 }
 
 const sessionGenerationAtomsByRuntime = new WeakMap<
@@ -933,78 +814,6 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   };
 }
 
-export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: EnvironmentSubscriptionAtomOptions<
-    Input,
-    A,
-    E,
-    EnvironmentSupervisor.EnvironmentSupervisor | R
-  >,
-) {
-  const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
-  const label = (key: string) =>
-    options.sensitiveInput
-      ? `${options.label}:${parseEnvironmentRpcKey<Input>(key).environmentId}`
-      : `${options.label}:${key}`;
-  const live = Atom.family((key: string) => {
-    const target = parseEnvironmentRpcKey<Input>(key);
-    return runtime
-      .atom(
-        Stream.suspend(() =>
-          followStreamInEnvironment(target.environmentId, options.subscribe(target.input)),
-        ).pipe(options.completeWhen ? Stream.takeUntil(options.completeWhen) : (stream) => stream),
-      )
-      .pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key)));
-  });
-  const { completeWhen, completedTtlMs } = options;
-  if (completeWhen === undefined || completedTtlMs === undefined) {
-    return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-      live(environmentRpcKey(target));
-  }
-  const completed = Atom.family((key: string) =>
-    Atom.make(Option.none<A>()).pipe(
-      Atom.setIdleTTL(completedTtlMs),
-      Atom.withLabel(`${label(key)}:completed`),
-    ),
-  );
-  // Reading `completed` first drops the live subscription once its value is final.
-  const family = Atom.family((key: string) =>
-    Atom.make((get) => {
-      const done = get(completed(key));
-      if (Option.isSome(done)) return AsyncResult.success(done.value);
-      const result = get(live(key));
-      if (AsyncResult.isSuccess(result) && !result.waiting && completeWhen(result.value)) {
-        get.set(completed(key), Option.some(result.value));
-      }
-      return result;
-    }).pipe(Atom.setIdleTTL(idleTtlMs), Atom.withLabel(label(key))),
-  );
-  return (target: { readonly environmentId: EnvironmentIdType; readonly input: Input }) =>
-    family(environmentRpcKey(target));
-}
-
-export function createEnvironmentCommand<R, ER, Input, A, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: EnvironmentCommandAtomOptions<
-    Input,
-    A,
-    E,
-    EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry | R
-  >,
-) {
-  return createRuntimeCommand(runtime, {
-    label: options.label,
-    ...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
-    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-    execute: (target, registry) =>
-      runInEnvironment(
-        target.environmentId,
-        options.execute(target.input, registry, target.environmentId),
-      ),
-  });
-}
-
 export function createEnvironmentRpcQueryAtomFamily<
   R,
   ER,
@@ -1054,136 +863,3 @@ export function createEnvironmentRpcQueryAtomFamily<
   });
 }
 
-export function createEnvironmentRpcSubscriptionAtomFamily<
-  R,
-  ER,
-  TTag extends EnvironmentSubscriptionRpcTag,
-  B = EnvironmentRpcStreamValue<TTag>,
->(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: {
-    readonly label: string;
-    readonly tag: TTag;
-    readonly idleTtlMs?: number;
-    readonly completeWhen?: (value: B) => boolean;
-    readonly completedTtlMs?: number;
-    readonly transform?: (
-      stream: Stream.Stream<
-        EnvironmentRpcStreamValue<TTag>,
-        EnvironmentRpcStreamFailure<TTag>,
-        EnvironmentSupervisor.EnvironmentSupervisor | R
-      >,
-    ) => Stream.Stream<
-      B,
-      EnvironmentRpcStreamFailure<TTag>,
-      EnvironmentSupervisor.EnvironmentSupervisor | R
-    >;
-  },
-) {
-  return createEnvironmentSubscriptionAtomFamily(runtime, {
-    label: options.label,
-    ...(options.completeWhen === undefined ? {} : { completeWhen: options.completeWhen }),
-    ...(options.completedTtlMs === undefined ? {} : { completedTtlMs: options.completedTtlMs }),
-    ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
-    subscribe: (input: EnvironmentRpcInput<TTag>) => {
-      const stream = subscribe(options.tag, input);
-      return options.transform === undefined
-        ? (stream as Stream.Stream<
-            B,
-            EnvironmentRpcStreamFailure<TTag>,
-            EnvironmentSupervisor.EnvironmentSupervisor | R
-          >)
-        : options.transform(stream);
-    },
-  });
-}
-
-export function createEnvironmentRpcCommand<
-  R,
-  ER,
-  TTag extends EnvironmentUnaryRpcTag,
-  Input extends EnvironmentRpcInput<TTag> = EnvironmentRpcInput<TTag>,
-  Started = undefined,
->(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: {
-    readonly label: string;
-    readonly tag: TTag;
-    /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
-    readonly onStart?: (
-      target: {
-        readonly environmentId: EnvironmentIdType;
-        readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-    ) => Started;
-    readonly execute?: (
-      input: Input,
-      registry: AtomRegistry.AtomRegistry,
-      environmentId: EnvironmentIdType,
-    ) => Effect.Effect<
-      EnvironmentRpcSuccess<TTag>,
-      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
-      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
-    >;
-    readonly scheduler?: AtomCommandScheduler;
-    readonly concurrency?: AtomCommandConcurrency<{
-      readonly environmentId: EnvironmentIdType;
-      readonly input: NoInfer<Input>;
-    }>;
-    readonly onSuccess?: (
-      target: {
-        readonly environmentId: EnvironmentIdType;
-        readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-      result: EnvironmentRpcSuccess<TTag>,
-      started: Started | undefined,
-    ) => Effect.Effect<void, never, R>;
-    readonly onSettled?: (
-      target: {
-        readonly environmentId: EnvironmentIdType;
-        readonly input: NoInfer<Input>;
-      },
-      registry: AtomRegistry.AtomRegistry,
-      exit: Exit.Exit<EnvironmentRpcSuccess<TTag>, unknown>,
-    ) => Effect.Effect<void, never, R>;
-  },
-) {
-  const permissions = createCommandPermissions(runtime, options.tag);
-  const command = createEnvironmentCommand(runtime, {
-    label: options.label,
-    ...(options.scheduler === undefined ? {} : { scheduler: options.scheduler }),
-    ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
-    execute: (input: Input, registry, environmentId) => {
-      const target = {
-        environmentId,
-        input,
-      };
-      let started: Started | undefined;
-      // Routing requires consent on the origin as well as the actual destination.
-      // The transport check below deliberately checks the destination again.
-      return permissions.authorize(registry, environmentId, input).pipe(
-        Effect.andThen(() => {
-          started = options.onStart?.(target, registry);
-          return (
-            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
-          );
-        }),
-        Effect.provideService(RpcPermissionGuard, {
-          authorize: (id, method, payload) =>
-            createCommandPermissions(runtime, method).authorize(registry, id, payload),
-        }),
-        Effect.tap(
-          (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
-        ),
-        Effect.onExit((exit) => options.onSettled?.(target, registry, exit) ?? Effect.void),
-      );
-    },
-  });
-  return {
-    ...command,
-    requiredScopes: permissions.requiredScopes,
-    permissionAtom: permissions.permissionAtom,
-  };
-}

@@ -1,13 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
-import {
-  createHashHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import ReactDOM from "react-dom/client";
@@ -16,8 +8,6 @@ import "@fontsource-variable/inter";
 import "./t3code/index.css";
 
 import { WrappedPage } from "./story/WrappedPage";
-import { I18nProvider } from "./t3code/i18n/I18nProvider";
-import { startI18n, whenLocaleReady } from "./t3code/i18n/runtime";
 import { AppAtomRegistryProvider } from "./t3code/rpc/atomRegistry";
 import { environmentCatalog } from "./t3code/connection/catalog";
 import { environmentPresentations } from "./t3code/state/presentation";
@@ -31,10 +21,10 @@ import {
   WrappedSiteDisclaimer,
   WrappedSiteMachines,
 } from "./setup/SetupPanel";
+import { applySystemTheme } from "./theme";
 
 const snapshotCache = createSnapshotCache();
 const agentLinks = createAgentLinks();
-// Before the router below is made, so it never sees these addresses.
 takeAgentLinks(window, agentLinks.add);
 
 function SiteWrappedPage() {
@@ -142,24 +132,12 @@ function SiteWrappedPage() {
   );
 }
 
-const rootRoute = createRootRoute({ component: Outlet });
-const router = createRouter({
-  history: createHashHistory(),
-  routeTree: rootRoute.addChildren([
-    createRoute({ getParentRoute: () => rootRoute, path: "/", component: SiteWrappedPage }),
-  ]),
-});
+applySystemTheme();
 
-startI18n();
-
-void whenLocaleReady().then(() => {
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-    <React.StrictMode>
-      <I18nProvider>
-        <AppAtomRegistryProvider>
-          <RouterProvider router={router} />
-        </AppAtomRegistryProvider>
-      </I18nProvider>
-    </React.StrictMode>,
-  );
-});
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  <React.StrictMode>
+    <AppAtomRegistryProvider>
+      <SiteWrappedPage />
+    </AppAtomRegistryProvider>
+  </React.StrictMode>,
+);

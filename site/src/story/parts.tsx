@@ -1,4 +1,3 @@
-import { xaiIcon } from "@t3tools/client-runtime/provider-clients";
 import type { UsageProviderKind } from "@t3tools/contracts";
 import { CpuIcon } from "lucide-react";
 import {
@@ -12,7 +11,6 @@ import {
 
 import { cn } from "../t3code/lib/utils";
 import { ProviderInstanceIcon } from "../t3code/components/chat/ProviderInstanceIcon";
-import { ProviderPackageIcon } from "../t3code/components/chat/ProviderPackageIcon";
 import { PROVIDER_PRESENTATION } from "../t3code/components/usage/usageProviders";
 import { fitDots, type DitherArt, type DitherSurface } from "./art/dither";
 
@@ -346,17 +344,12 @@ export function ModelMark({
       data-wrapped-paper-mark={paper ? "" : undefined}
       className={cn("inline-flex shrink-0", !paper && "dark", className)}
     >
-      {/* Grok's harness has no logo of its own yet, so it shows xAI's rather than initials. */}
-      {harness === "grok" ? (
-        <ProviderPackageIcon icon={xaiIcon} className="size-full" aria-hidden />
-      ) : (
-        <ProviderInstanceIcon
-          driverKind={driverKind}
-          displayName={label}
-          className="size-full"
-          iconClassName="size-full"
-        />
-      )}
+      <ProviderInstanceIcon
+        driverKind={driverKind}
+        displayName={label}
+        className="size-full"
+        iconClassName="size-full"
+      />
     </span>
   );
 }

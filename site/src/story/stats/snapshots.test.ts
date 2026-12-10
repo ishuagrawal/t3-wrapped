@@ -69,7 +69,6 @@ const usage = (
   label: environmentId,
   isPending: false,
   canReadDiagnostics: true,
-  accessRequests: [],
   isConnected: true,
   error: null,
   summary: summary(),

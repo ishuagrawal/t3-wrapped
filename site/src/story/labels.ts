@@ -1,4 +1,4 @@
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale } from "@t3-wrapped/text";
 
 import type { WrappedStats } from "./stats/stats";
 

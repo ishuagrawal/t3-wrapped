@@ -1,40 +1,5 @@
 import { videoMimeType } from "./video.ts";
 
-const ICON_EXTENSION_BY_MIME_TYPE: Readonly<Record<string, string>> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-  "application/pdf": "pdf",
-  "application/zip": "zip",
-  "application/vnd.sqlite3": "sqlite",
-  "text/x-python": "py",
-  "text/javascript": "js",
-  "text/x-ruby": "rb",
-  "text/x-shellscript": "sh",
-};
-
-export function fileIconPathForMimeType(path: string, mimeType?: string): string {
-  const extension = ICON_EXTENSION_BY_MIME_TYPE[mimeType ?? ""];
-  return extension ? `file.${extension}` : path;
-}
-
-export const WORKSPACE_IMAGE_PREVIEW_EXTENSIONS = [
-  ".avif",
-  ".bmp",
-  ".gif",
-  ".ico",
-  ".heic",
-  ".heif",
-  ".jpeg",
-  ".jpg",
-  ".png",
-  ".svg",
-  ".tif",
-  ".tiff",
-  ".webp",
-] as const;
-
 const IMAGE_MIME_TYPE_BY_EXTENSION = new Map([
   [".avif", "image/avif"],
   [".bmp", "image/bmp"],
@@ -105,22 +70,3 @@ export function mediaMimeType(path: string): string | null {
         audioMimeTypeFromExtension(basename.slice(extensionIndex)));
 }
 
-export function mediaKindFromPath(path: string): "image" | "video" | "audio" | null {
-  const mimeType = mediaMimeType(path);
-  if (mimeType === null) return null;
-  return mimeType.startsWith("audio/")
-    ? "audio"
-    : mimeType.startsWith("video/")
-      ? "video"
-      : "image";
-}
-
-export function isWorkspaceImagePreviewPath(path: string): boolean {
-  const literalPath = path.toLowerCase();
-  return WORKSPACE_IMAGE_PREVIEW_EXTENSIONS.some((extension) => literalPath.endsWith(extension));
-}
-
-export function isWorkspaceAudioPreviewPath(path: string): boolean {
-  const extensionIndex = path.lastIndexOf(".");
-  return extensionIndex >= 0 && audioMimeTypeFromExtension(path.slice(extensionIndex)) !== null;
-}

@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { detailFromError, translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthEnvironmentScope,
@@ -372,9 +372,6 @@ const provisionSshRegistration = Effect.fn(
     sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
   };
 });
-
-export const prepareSshRegistration = (input: SshConnectionInput) =>
-  provisionSshRegistration(input).pipe(Effect.map(({ registration }) => registration));
 
 const registerSshConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerSshConnection",

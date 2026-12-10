@@ -1,7 +1,8 @@
-import { T, useGT } from "gt-react";
+import { T, useGT } from "@t3-wrapped/text";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronDownIcon,
   DownloadIcon,
   PauseIcon,
   PlayIcon,
@@ -24,6 +25,8 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
+  lazy,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -36,25 +39,13 @@ import {
 
 import { observeResize } from "../t3code/lib/observeResize";
 import { cn } from "../t3code/lib/utils";
-import { useProjects } from "../t3code/state/entities";
+import { useProjects } from "../t3code/state/projects";
 import { useLinkedMachines } from "./stats/linkedMachines";
 import { environmentPresentations } from "../t3code/state/presentation";
 import { mergeAnsweredUsage, useUsage, type UsageView } from "../t3code/state/usage";
 import { useWrappedHistory, type EnvironmentWrappedHistory } from "./stats/history";
-import { AppRouteModal, AppRouteModalClose } from "../t3code/components/AppRouteModal";
 import { T3Wordmark } from "../t3code/components/T3Wordmark";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../t3code/components/ui/select";
-import { toastManager } from "../t3code/components/ui/toast";
-import {
-  UsageAccessDialog,
-  type UsageAccessPrompt,
-} from "../t3code/components/usage/UsageAccessDialog";
+import { selectTriggerVariants } from "../t3code/components/ui/select-styles";
 import { PROVIDER_PRESENTATION } from "../t3code/components/usage/usageProviders";
 import type { BackdropItem } from "./art/backdrop.worker";
 import { backdropKey, WrappedBackdropSession, type BackdropBitmaps } from "./art/backdropClient";
@@ -90,6 +81,8 @@ import {
 } from "./stats/stats";
 import { wrappedThreadInputs } from "./stats/threads";
 import "./wrapped.css";
+
+const YearSelect = lazy(() => import("./YearSelect"));
 
 function BackdropLayerCanvas({
   depth,
@@ -342,6 +335,9 @@ function WrappedStory({
   const [hasNavigated, setHasNavigated] = useState(false);
   /** Moving on was asked for before the reader's activity loaded; start once it has. */
   const [queued, setQueued] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the story's keys work before anything is clicked
+  useEffect(() => frame.current?.focus(), []);
   const surface = useRef<HTMLDivElement>(null);
   const pressedAt = useRef(0);
   const turnCounter = useRef(0);
@@ -632,18 +628,12 @@ function WrappedStory({
   };
 
   const download = () => {
-    if (
-      !saveWrappedCard({
-        year: current.year,
-        badge: current.stats.badge,
-        title: badge?.title ?? gt`My year in T3 Code`,
-        stats: summary,
-      })
-    ) {
-      toastManager.add({ title: gt`Could not save the Wrapped card`, type: "error" });
-    } else {
-      toastManager.add({ title: gt`Wrapped card downloaded`, type: "success" });
-    }
+    saveWrappedCard({
+      year: current.year,
+      badge: current.stats.badge,
+      title: badge?.title ?? gt`My year in T3 Code`,
+      stats: summary,
+    });
   };
 
   const startable = story ?? live;
@@ -713,11 +703,13 @@ function WrappedStory({
   };
 
   return (
-    <AppRouteModal
-      label={gt`T3 Code Wrapped`}
-      fullscreen
-      dismissible={!standalone}
+    <div
+      ref={frame}
+      role="region"
+      aria-label={gt`T3 Code Wrapped`}
+      tabIndex={-1}
       onKeyDown={handleKey}
+      className="fixed inset-0 flex flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-safe text-foreground outline-none"
     >
       <div
         // The chapter's palette reaches the header and footer too, so their controls match the stage.
@@ -736,25 +728,21 @@ function WrappedStory({
             {story ? (
               <span className="font-mono text-xs text-muted-foreground">{story.year}</span>
             ) : setupCover ? null : (
-              <Select value={year} onValueChange={(next) => next !== null && onYearChange(next)}>
-                <SelectTrigger
-                  aria-label={gt`Wrapped year`}
-                  variant="ghost"
-                  size="compact"
-                  data-wrapped-in={setupAtLoad ? "" : undefined}
-                >
-                  <span className="font-mono text-xs tabular-nums">
-                    <SelectValue />
+              <Suspense
+                fallback={
+                  <span className={selectTriggerVariants({ variant: "ghost", size: "compact" })}>
+                    <span className="font-mono text-xs tabular-nums">{year}</span>
+                    <ChevronDownIcon className="-me-1 size-3.5 opacity-70" />
                   </span>
-                </SelectTrigger>
-                <SelectPopup>
-                  {years.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                }
+              >
+                <YearSelect
+                  year={year}
+                  years={years}
+                  onYearChange={onYearChange}
+                  rises={setupAtLoad}
+                />
+              </Suspense>
             )}
           </div>
           <div className="flex items-center gap-1.5 sm:gap-3">
@@ -765,7 +753,6 @@ function WrappedStory({
             >
               {setupCover ? null : visibleSource}
             </span>
-            {standalone ? null : <AppRouteModalClose />}
           </div>
         </header>
 
@@ -1042,7 +1029,7 @@ function WrappedStory({
           </div>
         </footer>
       </div>
-    </AppRouteModal>
+    </div>
   );
 }
 
@@ -1063,7 +1050,6 @@ function WrappedPageContent({
   onYearChange: (year: number) => void;
   standalone?: WrappedStandalone | undefined;
 }) {
-  const [askingAccess, setAskingAccess] = useState(true);
   const projects = useProjects();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   // Waits for every machine that may still answer; one that is off or refused shows as a gap.
@@ -1133,15 +1119,6 @@ function WrappedPageContent({
     missing: missingMachines(new Set(presentations.keys()), linked, reads.history),
   };
 
-  const accessPrompts: UsageAccessPrompt[] = usage.environments.flatMap((environment) =>
-    environment.accessRequests.map((request) => ({
-      environmentId: environment.environmentId,
-      environmentLabel: environment.label,
-      instanceId: request.instanceId,
-      driver: request.driver,
-    })),
-  );
-
   return (
     <>
       <WrappedStory
@@ -1154,9 +1131,6 @@ function WrappedPageContent({
         onYearChange={onYearChange}
         standalone={standalone}
       />
-      {askingAccess && accessPrompts.length > 0 ? (
-        <UsageAccessDialog prompts={accessPrompts} onOpenChange={setAskingAccess} />
-      ) : null}
     </>
   );
 }

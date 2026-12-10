@@ -1,4 +1,4 @@
-import { T, Var } from "gt-react";
+import { T, Var } from "@t3-wrapped/text";
 import { ArrowRightIcon, SmartphoneIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 

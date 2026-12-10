@@ -1,9 +1,8 @@
 import * as Schema from "effect/Schema";
-import { ForwardCompatibleArray, TrimmedString } from "./baseSchemas.ts";
+import { ForwardCompatibleArray } from "./baseSchemas.ts";
 
 const MAX_KEYBINDING_VALUE_LENGTH = 64;
-const MAX_KEYBINDING_WHEN_LENGTH = 256;
-export const MAX_WHEN_EXPRESSION_DEPTH = 64;
+
 export const MAX_SCRIPT_ID_LENGTH = 24;
 export const MAX_KEYBINDINGS_COUNT = 256;
 
@@ -18,7 +17,6 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
   "thread.jump.8",
   "thread.jump.9",
 ] as const;
-export type ThreadJumpKeybindingCommand = (typeof THREAD_JUMP_KEYBINDING_COMMANDS)[number];
 
 export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.1",
@@ -31,8 +29,6 @@ export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.8",
   "modelPicker.jump.9",
 ] as const;
-export type ModelPickerJumpKeybindingCommand =
-  (typeof MODEL_PICKER_JUMP_KEYBINDING_COMMANDS)[number];
 
 const THREAD_KEYBINDING_COMMANDS = [
   "thread.stop",
@@ -135,27 +131,6 @@ export const KeybindingCommand = Schema.Union([
 ]);
 export type KeybindingCommand = typeof KeybindingCommand.Type;
 
-export const KeybindingValue = TrimmedString.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(MAX_KEYBINDING_VALUE_LENGTH),
-);
-
-export const KeybindingWhen = TrimmedString.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(MAX_KEYBINDING_WHEN_LENGTH),
-);
-export const KeybindingRule = Schema.Struct({
-  key: KeybindingValue,
-  command: KeybindingCommand,
-  when: Schema.optional(KeybindingWhen),
-});
-export type KeybindingRule = typeof KeybindingRule.Type;
-
-export const KeybindingsConfig = Schema.Array(KeybindingRule).check(
-  Schema.isMaxLength(MAX_KEYBINDINGS_COUNT),
-);
-export type KeybindingsConfig = typeof KeybindingsConfig.Type;
-
 // Untrimmed: the `space` token resolves to the key " ".
 const KeybindingShortcutKey = Schema.String.check(
   Schema.isMinLength(1),
@@ -171,12 +146,6 @@ export const KeybindingShortcut = Schema.Struct({
   modKey: Schema.Boolean,
 });
 export type KeybindingShortcut = typeof KeybindingShortcut.Type;
-
-export const PreviewForwardedShortcut = Schema.Struct({
-  command: KeybindingCommand,
-  shortcut: KeybindingShortcut,
-});
-export type PreviewForwardedShortcut = typeof PreviewForwardedShortcut.Type;
 
 const KeybindingWhenNodeRef = Schema.suspend(
   (): Schema.Codec<KeybindingWhenNode> => KeybindingWhenNode,

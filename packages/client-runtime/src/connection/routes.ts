@@ -19,8 +19,6 @@ import {
   RelayConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 
 export type ConnectionRouteKind =
   | "relay"
@@ -205,56 +203,6 @@ function routeAddressKey(route: ConnectionRoute): string | null {
     default:
       return null;
   }
-}
-
-const T3_CONNECT_NAME = "T3 Connect";
-
-/** The route's label in English. Display sites use `connectionRouteLabelText`. */
-export function connectionRouteLabel(route: ConnectionRoute): string {
-  switch (connectionRouteKind(route)) {
-    case "relay":
-      return T3_CONNECT_NAME;
-    case "loopback":
-      return msg("This device");
-    case "lan":
-      return "LAN";
-    case "tailnet":
-      // Tailscale Serve answers over HTTPS on the machine's name; the same machine's
-      // plain address is another route, so the two are told apart.
-      return routeHttpBaseUrl(route)?.startsWith("https:") === true
-        ? msg("Tailscale HTTPS")
-        : "Tailscale";
-    case "vpn":
-      return "VPN";
-    case "ssh": {
-      const profile = Option.getOrNull(route.profile);
-      return profile?._tag === "SshConnectionProfile"
-        ? `SSH ${profile.target.username ? `${profile.target.username}@` : ""}${profile.target.hostname}`
-        : "SSH";
-    }
-    case "public":
-      return routeHostname(route) ?? msg("Remote link");
-  }
-}
-
-/** @public */
-export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {
-  switch (connectionRouteKind(route)) {
-    case "loopback":
-      return resolve(msg("This device"));
-    case "public":
-      return routeHostname(route) ?? resolve(msg("Remote link"));
-    default:
-      return connectionRouteLabel(route);
-  }
-}
-
-export function connectionRouteAddress(route: ConnectionRoute): string | null {
-  if (route.target._tag === "SshConnectionTarget") {
-    const profile = Option.getOrNull(route.profile);
-    return profile?._tag === "SshConnectionProfile" ? profile.target.alias : null;
-  }
-  return routeHttpBaseUrl(route);
 }
 
 /** Learned routes alone must not make relay environments manually retryable. */
@@ -499,40 +447,6 @@ export function routesAfterRemoving(
     }
     return credentialConnectionId(connectionRouteId(route.target)) !== removedId;
   });
-}
-
-/**
- * A route is offered for removal only when removing it leaves a route behind.
- * A learned route would be learned again, and the last route a learned route
- * borrows from would take the whole environment with it.
- */
-export function canRemoveRoute(
-  routes: ReadonlyArray<ConnectionRoute>,
-  route: ConnectionRoute,
-): boolean {
-  return (
-    !isLearned(route) && routesAfterRemoving(routes, connectionRouteId(route.target)).length > 0
-  );
-}
-
-/**
- * A dragged route order shows until the saved routes catch up with it. It is
- * stale, and returns null, once the saved order matches it or the saved routes
- * are no longer the same set: kept any longer, it would hide a route added
- * later whenever the count happened to match again.
- */
-export function pendingRouteOrder(
-  pending: ReadonlyArray<string> | null,
-  savedIds: ReadonlyArray<string>,
-): ReadonlyArray<string> | null {
-  if (pending === null || pending.length !== savedIds.length) return null;
-  const saved = new Set(savedIds);
-  if (!pending.every((id) => saved.has(id))) return null;
-  return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
-}
-
-export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterRemoving(connectionRoutes(entry), RELAY_ROUTE_ID).length === 0;
 }
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {

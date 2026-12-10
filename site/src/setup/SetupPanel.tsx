@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { T, useGT, useLocale, Var } from "gt-react";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
+import { T, useGT, useLocale, Var } from "@t3-wrapped/text";
 import {
   ArrowRightIcon,
   HistoryIcon,
@@ -25,15 +26,12 @@ import {
 
 import "./setup.css";
 
-import { parsePairingUrlFields } from "../t3code/components/settings/ConnectionsSettings.logic";
 import { WrappedButton, WrappedField, WrappedNudge } from "../story/controls";
 import { useMomentLabel } from "../story/labels";
 import type { MissingMachines } from "../story/stats/snapshots";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../t3code/components/ui/tooltip";
+import { Hint } from "../t3code/components/ui/hint";
 import { environmentCatalog } from "../t3code/connection/catalog";
 import { connectPairing, describeEnvironment } from "../t3code/connection/onboarding";
-import { isLoopbackHostname } from "../t3code/environments/primary/target";
-import { m } from "../t3code/i18n/messages";
 import { cn } from "../t3code/lib/utils";
 import { appAtomRegistry } from "../t3code/rpc/atomRegistry";
 import { environmentPresentations } from "../t3code/state/presentation";
@@ -47,6 +45,7 @@ import {
   pairComputer,
   type PairingProblem,
 } from "./pairing";
+import { parsePairingLink } from "./pairingLink";
 import setupPoster from "./clips/setup-poster.jpg";
 import setupMp4 from "./clips/setup.mp4";
 import setupWebm from "./clips/setup.webm";
@@ -187,10 +186,10 @@ function readPairingInput(
       ? { host: DESKTOP_DEFAULT_ORIGIN, pairingCode: trimmed, route: "code" }
       : { host: input.address, pairingCode: trimmed, route: "address" };
   }
-  const fields = parsePairingUrlFields(trimmed);
+  const fields = parsePairingLink(trimmed);
   if (fields === null) return readAddress(trimmed);
   const url = new URL(fields.host);
-  if (url.protocol === "https:" || isLoopbackHostname(url.hostname)) {
+  if (url.protocol === "https:" || isLocalLoopbackHost(url.hostname)) {
     return { ...fields, route: "as-pasted" };
   }
   if (input.address !== null) {
@@ -265,7 +264,7 @@ function usePairComputer() {
 }
 
 const causeDetail = (cause: unknown) =>
-  cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : "";
+  cause instanceof Error ? (thrownErrorMessage(cause) ?? cause.message) : "";
 
 /** Words what stopped a computer from being added. Each message names it and what to do there. */
 function useProblemText() {
@@ -418,44 +417,42 @@ function MachineName({ machine }: { readonly machine: WrappedSiteMachine }) {
   const { label, refused, cachedAt } = machine;
   if (!refused && cachedAt === null) return label;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            aria-label={
-              cachedAt === null
-                ? gt`${{ label }} no longer accepts this browser's link`
-                : gt`${{ label }}, as of ${{ date: momentLabel(cachedAt) }}`
-            }
-            className="flex items-center gap-1.5"
-          />
-        }
-      >
-        {refused ? (
-          <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
-        ) : (
-          <HistoryIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
-        )}
-        {label}
-        {cachedAt === null ? null : (
-          <span data-site-machine-cached="">
-            <T>
-              As of <Var>{momentLabel(cachedAt)}</Var>
-            </T>
-          </span>
-        )}
-      </TooltipTrigger>
-      <TooltipPopup side="bottom">
-        {cachedAt === null ? (
+    <Hint
+      trigger={
+        <span
+          tabIndex={0}
+          aria-label={
+            cachedAt === null
+              ? gt`${{ label }} no longer accepts this browser's link`
+              : gt`${{ label }}, as of ${{ date: momentLabel(cachedAt) }}`
+          }
+          className="flex items-center gap-1.5"
+        />
+      }
+      text={
+        cachedAt === null ? (
           <T>It no longer accepts this browser's link. Add it again with a new one.</T>
         ) : refused ? (
           <T>It no longer accepts this browser's link, so this is what it last reported.</T>
         ) : (
           <T>It can't be reached right now, so this is what it last reported.</T>
-        )}
-      </TooltipPopup>
-    </Tooltip>
+        )
+      }
+    >
+      {refused ? (
+        <TriangleAlertIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
+      ) : (
+        <HistoryIcon aria-hidden="true" className="size-3 text-(--w-accent)" />
+      )}
+      {label}
+      {cachedAt === null ? null : (
+        <span data-site-machine-cached="">
+          <T>
+            As of <Var>{momentLabel(cachedAt)}</Var>
+          </T>
+        </span>
+      )}
+    </Hint>
   );
 }
 
@@ -1148,39 +1145,37 @@ export function WrappedSetupPanel({
                   return (
                     // oxlint-disable-next-line react/no-array-index-key -- the steps are a fixed, ordered list
                     <li key={index}>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <button
-                              type="button"
-                              aria-label={hint}
-                              aria-current={state === "current" ? "step" : undefined}
-                              onClick={() => jumpTo(index)}
-                              className="group flex h-6 items-center px-0.5"
-                            />
-                          }
+                      <Hint
+                        trigger={
+                          <button
+                            type="button"
+                            aria-label={hint}
+                            aria-current={state === "current" ? "step" : undefined}
+                            onClick={() => jumpTo(index)}
+                            className="group flex h-6 items-center px-0.5"
+                          />
+                        }
+                        text={label}
+                      >
+                        <span
+                          className={cn(
+                            "relative block h-1 overflow-hidden rounded-full transition-[width,background-color] duration-300",
+                            state === "current"
+                              ? "w-5 bg-white/20"
+                              : state === "done"
+                                ? "w-1.5 bg-white/55"
+                                : "w-1.5 bg-white/20 group-hover:bg-white/40",
+                          )}
                         >
-                          <span
-                            className={cn(
-                              "relative block h-1 overflow-hidden rounded-full transition-[width,background-color] duration-300",
-                              state === "current"
-                                ? "w-5 bg-white/20"
-                                : state === "done"
-                                  ? "w-1.5 bg-white/55"
-                                  : "w-1.5 bg-white/20 group-hover:bg-white/40",
-                            )}
-                          >
-                            {state === "current" ? (
-                              <span
-                                key={progress.loop}
-                                className="absolute inset-0 origin-left rounded-full bg-(--w-accent) transition-transform duration-300 ease-linear"
-                                style={{ transform: `scaleX(${progress.fill})` }}
-                              />
-                            ) : null}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipPopup side="bottom">{label}</TooltipPopup>
-                      </Tooltip>
+                          {state === "current" ? (
+                            <span
+                              key={progress.loop}
+                              className="absolute inset-0 origin-left rounded-full bg-(--w-accent) transition-transform duration-300 ease-linear"
+                              style={{ transform: `scaleX(${progress.fill})` }}
+                            />
+                          ) : null}
+                        </span>
+                      </Hint>
                     </li>
                   );
                 })}

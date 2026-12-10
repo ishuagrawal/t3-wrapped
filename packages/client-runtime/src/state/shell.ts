@@ -1,16 +1,6 @@
-import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ShellStreamItem,
-  type OrchestrationV2ThreadShell,
-  type ServerConfig,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { msg } from "@t3-wrapped/text";
+
+import { ORCHESTRATION_V2_WS_METHODS, type EnvironmentId, type ExecutionEnvironmentDescriptor, type OrchestrationV2ShellSnapshot, type OrchestrationV2ShellStreamItem, type OrchestrationV2ThreadShell, type ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -46,7 +36,7 @@ import {
   reuseUnchangedThreadShells,
   sameThreadPullRequests,
 } from "./shellReducer.ts";
-import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
+
 import { followStreamInEnvironment } from "./runtime.ts";
 
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
@@ -71,33 +61,6 @@ export interface EnvironmentShellState {
   };
   /** Sequences of the thread removals applied since the latest authoritative snapshot. */
   readonly removedAt: ReadonlyMap<ThreadId, number>;
-}
-
-interface ShellCommandDispatch {
-  readonly session: RpcSession;
-  readonly history: EnvironmentShellState["commandHistory"];
-}
-
-export interface ShellCommandReceipt {
-  readonly value: { readonly sequence: number };
-  readonly dispatched: ShellCommandDispatch | undefined;
-}
-
-export function shellCommandHistoryInvalidated(
-  dispatched: ShellCommandDispatch | undefined,
-  current: EnvironmentShellState["commandHistory"],
-): boolean {
-  if (dispatched === undefined || current === undefined) return false;
-  const { session, history } = dispatched;
-  const rewind = current.rewind;
-  return (
-    (rewind !== undefined &&
-      rewind !== history?.rewind &&
-      (!rewind.bootstrap || (rewind.session !== undefined && rewind.session !== session))) ||
-    (current.synchronizedSession !== undefined &&
-      current.synchronizedSession !== history?.synchronizedSession &&
-      current.synchronizedSession !== session)
-  );
 }
 
 const EMPTY_REMOVALS: ReadonlyMap<ThreadId, number> = new Map();
@@ -125,11 +88,6 @@ function withoutDeferredPullRequests(value: DeferredShellSnapshot): Orchestratio
 }
 
 const SHELL_SYNCHRONIZATION_ERROR_MESSAGE = msg("Could not synchronize environment data.");
-
-/** @public The shell's sync error in the active language; other messages stay as they are. */
-export function shellErrorText(error: string, resolve: M = mFallback): string {
-  return error === SHELL_SYNCHRONIZATION_ERROR_MESSAGE ? resolve(error) : error;
-}
 
 /**
  * Replay does not refresh the older-settled cut, rows that left the newest window, or
@@ -1015,99 +973,6 @@ function shellStateChanges(environmentId: EnvironmentId) {
   );
 }
 
-export interface EnvironmentShellSummary {
-  readonly hasSnapshot: boolean;
-  readonly hasSynchronizingShell: boolean;
-  readonly firstError: string | null;
-}
-
-const EMPTY_ENVIRONMENT_SHELL_SUMMARY: EnvironmentShellSummary = Object.freeze({
-  hasSnapshot: false,
-  hasSynchronizingShell: false,
-  firstError: null,
-});
-
-const EMPTY_SERVER_CONFIGS: ReadonlyMap<EnvironmentId, ServerConfig> = new Map();
-
-function shellSummariesEqual(
-  left: EnvironmentShellSummary,
-  right: EnvironmentShellSummary,
-): boolean {
-  return (
-    left.hasSnapshot === right.hasSnapshot &&
-    left.hasSynchronizingShell === right.hasSynchronizingShell &&
-    left.firstError === right.firstError
-  );
-}
-
-function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
-  if (left.size !== right.size) {
-    return false;
-  }
-  for (const [key, value] of left) {
-    if (right.get(key) !== value) {
-      return false;
-    }
-  }
-  return true;
-}
-
-export function createEnvironmentShellSummaryAtom(input: {
-  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly shellStateValueAtom: (environmentId: EnvironmentId) => Atom.Atom<EnvironmentShellState>;
-}) {
-  let previousSummary = EMPTY_ENVIRONMENT_SHELL_SUMMARY;
-  return Atom.make((get) => {
-    let hasSnapshot = false;
-    let hasSynchronizingShell = false;
-    let firstError: string | null = null;
-
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const state = get(input.shellStateValueAtom(environmentId));
-      hasSynchronizingShell ||= state.status === "synchronizing";
-      if (firstError === null) {
-        firstError = Option.getOrNull(state.error);
-      }
-      if (Option.isNone(state.snapshot)) {
-        continue;
-      }
-      hasSnapshot = true;
-    }
-
-    const next: EnvironmentShellSummary = {
-      hasSnapshot,
-      hasSynchronizingShell,
-      firstError,
-    };
-    if (shellSummariesEqual(previousSummary, next)) {
-      return previousSummary;
-    }
-    previousSummary = next;
-    return previousSummary;
-  }).pipe(Atom.withLabel("environment-shell-summary"));
-}
-
-export function createEnvironmentServerConfigsAtom(input: {
-  readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
-  readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
-}) {
-  let previousServerConfigs = EMPTY_SERVER_CONFIGS;
-  return Atom.make((get) => {
-    const next = new Map<EnvironmentId, ServerConfig>();
-    for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
-      const config = get(input.serverConfigValueAtom(environmentId));
-      if (config !== null) {
-        next.set(environmentId, config);
-      }
-    }
-    if (mapsEqual(previousServerConfigs, next)) {
-      return previousServerConfigs;
-    }
-    previousServerConfigs = next;
-    return previousServerConfigs;
-  }).pipe(Atom.withLabel("environment-server-configs"));
-}
-
 /**
  * Every shell push replaces the state, so views that gate on load progress read these
  * primitives instead and stay put while threads stream.
@@ -1164,9 +1029,7 @@ export function createEnvironmentShellAtoms<R, E>(
 }
 
 export * from "./models.ts";
-export * from "./shellCommands.ts";
-export * from "./shellReducer.ts";
-export * from "./shellPullRequests.ts";
+
 export * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 export * from "./snapshots.ts";
-export * from "./steadyShells.ts";
+

@@ -1,4 +1,4 @@
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var } from "@t3-wrapped/text";
 import type { ReactNode } from "react";
 
 import type { SceneProps } from "../labels";

@@ -6,14 +6,6 @@ type PopupActionsRef = RefObject<{ close: () => void } | null>;
 const openPopups = new Set<{ actionsRef: PopupActionsRef }>();
 const PopupActionsContext = createContext<PopupActionsRef | null>(null);
 
-/**
- * Popups sit above dialogs so they can open inside one. A dialog opened from the keyboard gets no
- * outside press to dismiss popups opened before it, so it closes them here.
- */
-export function closeOpenPopups(): void {
-  for (const { actionsRef } of Array.from(openPopups)) actionsRef.current?.close();
-}
-
 /** Gives a popup root the actions ref its popup registers with while open. */
 export function usePopupActionsRef<Actions extends { close: () => void }>(
   actionsRef: RefObject<Actions | null> | undefined,

@@ -1,11 +1,5 @@
-import { msg } from "gt-i18n";
-import {
-  MarkedText,
-  markedTextEnglish,
-  messageFromError,
-  translatableMessage,
-  withI18nMessage,
-} from "../errors/translatable.ts";
+import { msg } from "@t3-wrapped/text";
+import { MarkedText, markedTextEnglish, translatableMessage, withI18nMessage } from "../errors/translatable.ts";
 import {
   EnvironmentAuthorizationError,
   clientRpcRequiredScopes,
@@ -59,46 +53,10 @@ export type EnvironmentRpcTag = keyof WsRpcProtocolClient & string;
 type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
-  | typeof WS_METHODS.providerAuthSubscribe
-  | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
-  | typeof WS_METHODS.peerLinksSubscribeThread
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion
-  | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
-  | typeof WS_METHODS.subscribeAuthAccess
-  | typeof WS_METHODS.subscribeServerConfig
-  | typeof WS_METHODS.subscribeServerLifecycle
-  | typeof WS_METHODS.scheduledTasksSubscribe
-  | typeof WS_METHODS.workflowsSubscribe
-  | typeof WS_METHODS.workflowsCounts
-  | typeof WS_METHODS.serverGetStorageCleanupReport
-  | typeof WS_METHODS.serverGetDatabaseStorage
-  | typeof WS_METHODS.subscribeTerminalMetadata
-  | typeof WS_METHODS.subscribePreviewEvents
-  | typeof WS_METHODS.subscribeHtmlPreviewTheme
-  | typeof WS_METHODS.subscribeDiscoveredLocalServers
-  | typeof WS_METHODS.subscribeDeviceState
-  | typeof WS_METHODS.subscribeResourceTelemetry
-  | typeof WS_METHODS.pullRequestsSubscribeRefreshes
-  | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes
-  | typeof WS_METHODS.subscribeVcsStatus
-  | typeof WS_METHODS.subscribeVcsBranch
-  | typeof WS_METHODS.subscribeWorktreeSetup
-  | typeof WS_METHODS.subscribeProjectClones
-  | typeof WS_METHODS.terminalAttach
-  | typeof WS_METHODS.terminalObserve;
+  | typeof WS_METHODS.subscribeServerConfig;
 
-export type EnvironmentStreamCommandRpcTag =
-  | typeof WS_METHODS.chatGptHandoffSubscribe
-  | typeof WS_METHODS.cloudInstallRelayClient
-  | typeof WS_METHODS.serverUpdateServerWithProgress
-  | typeof WS_METHODS.gitRunStackedAction;
-
-export type EnvironmentStreamRpcTag =
-  | EnvironmentSubscriptionRpcTag
-  | EnvironmentStreamCommandRpcTag;
+export type EnvironmentStreamRpcTag = EnvironmentSubscriptionRpcTag;
 
 export type EnvironmentUnaryRpcTag = Exclude<EnvironmentRpcTag, EnvironmentStreamRpcTag>;
 
@@ -186,13 +144,6 @@ export const currentSession = Effect.fn("EnvironmentRpc.currentSession")(functio
   );
 });
 
-export const getInitialServerConfig = Effect.fn("EnvironmentRpc.getInitialServerConfig")(
-  function* () {
-    const session = yield* currentSession();
-    return yield* session.initialConfig;
-  },
-);
-
 /** Installed by the shared command boundary. A missing boundary denies protected writes. */
 export class RpcPermissionGuard extends Context.Reference<{
   readonly authorize: (
@@ -247,40 +198,6 @@ export const requestGuarded = Effect.fnUntraced(function* <TTag extends Environm
 ) {
   return yield* requestInSession(yield* currentSession(), tag, input);
 });
-
-export function runStreamGuarded<TTag extends EnvironmentStreamCommandRpcTag>(
-  tag: TTag,
-  input: EnvironmentRpcInput<TTag>,
-): Stream.Stream<
-  EnvironmentRpcStreamValue<TTag>,
-  | EnvironmentRpcStreamFailure<TTag>
-  | EnvironmentRpcUnavailableError
-  | EnvironmentAuthorizationError,
-  EnvironmentSupervisor.EnvironmentSupervisor
-> {
-  return Stream.unwrap(
-    currentSession().pipe(Effect.map((session) => runStreamInSession(session, tag, input))),
-  );
-}
-
-export function runStreamInSession<TTag extends EnvironmentStreamCommandRpcTag>(
-  session: RpcSession,
-  tag: TTag,
-  input: EnvironmentRpcInput<TTag>,
-): Stream.Stream<
-  EnvironmentRpcStreamValue<TTag>,
-  EnvironmentRpcStreamFailure<TTag> | EnvironmentAuthorizationError,
-  EnvironmentSupervisor.EnvironmentSupervisor
-> {
-  const method = session.client[tag] as (
-    input: EnvironmentRpcInput<TTag>,
-  ) => Stream.Stream<EnvironmentRpcStreamValue<TTag>, EnvironmentRpcStreamFailure<TTag>>;
-  return Stream.unwrap(authorizeRequest(tag, input).pipe(Effect.map(() => method(input)))).pipe(
-    Stream.withSpan("EnvironmentRpc.runStream", {
-      attributes: { "rpc.method": tag },
-    }),
-  );
-}
 
 interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   /** Reports defects; the subscription then waits for the next session or resubscribe. */
@@ -417,26 +334,8 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                         );
                       // Both end one stream while the session can stay healthy, so nothing else
                       // would replace it. A dead session is replaced by the supervisor, which
-                      // interrupts this retry through switchMap. A finite search must settle
-                      // rather than restart, so it keeps waiting for the next session.
-                      const resubscribesOnSameSession =
-                        tag !== ORCHESTRATION_V2_WS_METHODS.searchThreadStream;
-                      if (isTransportFailure && !resubscribesOnSameSession) {
-                        return Stream.fromEffect(
-                          Effect.logWarning(
-                            "Durable RPC subscription lost its transport; waiting for the next session.",
-                            {
-                              cause: Cause.pretty(cause),
-                              method: tag,
-                              environmentId: supervisor.target.environmentId,
-                            },
-                          ),
-                        ).pipe(Stream.drain);
-                      }
-                      if (
-                        resubscribesOnSameSession &&
-                        (isTransportFailure || isChunkDecodeDefect)
-                      ) {
+                      // interrupts this retry through switchMap.
+                      if (isTransportFailure || isChunkDecodeDefect) {
                         return Stream.fromEffect(
                           Effect.logWarning(
                             "Durable RPC subscription stream ended; resubscribing.",
@@ -529,28 +428,6 @@ export function subscribeDynamicWithSession<TTag extends EnvironmentSubscription
   );
 }
 
-/**
- * Tags each value with the input of the attempt that produced it. Every
- * `makeInput` call starts an attempt, including a resubscribe on the same
- * session; `makeInput` must return a fresh object so the input identifies it.
- */
-export function subscribeDynamicWithInput<TTag extends EnvironmentSubscriptionRpcTag>(
-  tag: TTag,
-  makeInput: (session: RpcSession) => Effect.Effect<EnvironmentRpcInput<TTag>>,
-  options?: SubscriptionOptions<TTag>,
-): Stream.Stream<
-  readonly [input: EnvironmentRpcInput<TTag>, value: EnvironmentRpcStreamValue<TTag>],
-  EnvironmentRpcStreamFailure<TTag>,
-  EnvironmentSupervisor.EnvironmentSupervisor
-> {
-  return subscribeDynamicMapped(
-    tag,
-    makeInput,
-    (_session, input, stream) => stream.pipe(Stream.map((value) => [input, value] as const)),
-    options,
-  );
-}
-
 export function subscribe<TTag extends EnvironmentSubscriptionRpcTag>(
   tag: TTag,
   input: EnvironmentRpcInput<TTag>,
@@ -563,67 +440,7 @@ export function subscribe<TTag extends EnvironmentSubscriptionRpcTag>(
   return subscribeDynamic(tag, () => Effect.succeed(input), options);
 }
 
-export const subscribeVcsBranch = (
-  input: EnvironmentRpcInput<typeof WS_METHODS.subscribeVcsBranch>,
-) =>
-  subscribeDynamicMapped(
-    WS_METHODS.subscribeVcsBranch,
-    () => Effect.succeed(input),
-    (session, _input, stream) =>
-      Stream.unwrap(
-        session.initialConfig.pipe(
-          Effect.mapError(
-            (error) =>
-              new RpcClientError.RpcClientError({
-                reason: new RpcClientError.RpcClientDefect({
-                  message: error.message,
-                  cause: error,
-                }),
-              }),
-          ),
-          Effect.map((config) =>
-            config.environment.capabilities.vcsBranchStatus === true
-              ? stream
-              : session.client[WS_METHODS.subscribeVcsStatus]({
-                  ...input,
-                  includeRemote: false,
-                }).pipe(
-                  Stream.filter((event) => event._tag !== "remoteUpdated"),
-                  Stream.map(({ local }) => ({ refName: local.refName, isRepo: local.isRepo })),
-                ),
-          ),
-        ),
-      ),
-  );
-
-export const refreshVcsBranch = Effect.fn("EnvironmentRpc.refreshVcsBranch")(function* (
-  input: EnvironmentRpcInput<typeof WS_METHODS.vcsRefreshBranch>,
-) {
-  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const session = yield* currentSession();
-  const config = yield* session.initialConfig.pipe(
-    Effect.mapError(
-      (error) =>
-        new EnvironmentRpcUnavailableError({
-          environmentId: supervisor.target.environmentId,
-          ...messageFromError(error),
-        }),
-    ),
-  );
-  if (config.environment.capabilities.vcsBranchStatus === true) {
-    return yield* requestInSession(session, WS_METHODS.vcsRefreshBranch, input);
-  }
-  // Older hosts retain their existing status stream without adding per-row wake scans.
-});
-
 export const request = <TTag extends Exclude<EnvironmentUnaryRpcTag, ClientGuardedRpcTag>>(
   tag: TTag,
   input: EnvironmentRpcInput<TTag>,
 ) => requestGuarded(tag, input);
-
-export const runStream = <
-  TTag extends Exclude<EnvironmentStreamCommandRpcTag, ClientGuardedRpcTag>,
->(
-  tag: TTag,
-  input: EnvironmentRpcInput<TTag>,
-) => runStreamGuarded(tag, input);

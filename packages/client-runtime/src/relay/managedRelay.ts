@@ -46,7 +46,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import { relayRequestFailureText } from "./errorPresentation.ts";
@@ -85,12 +85,6 @@ export class ManagedRelayDpopProofCreationError extends Schema.TaggedError<Manag
     return `Could not create the relay DPoP proof for ${this.method} ${this.url}.`;
   }
 }
-
-export const ManagedRelayDpopSignerError = Schema.Union([
-  ManagedRelayDpopKeyLoadError,
-  ManagedRelayDpopProofCreationError,
-]);
-export type ManagedRelayDpopSignerError = typeof ManagedRelayDpopSignerError.Type;
 
 export const ManagedRelayRequestAction = Schema.Literals([
   "exchange relay DPoP access token",

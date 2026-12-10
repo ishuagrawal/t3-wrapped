@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { translatableDetail } from "../errors/translatable.ts";
 import type {
   RelayClientEnvironmentRecord,
@@ -58,16 +58,6 @@ export const EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE: RelayEnvironmentDiscoveryS
   offline: false,
   error: Option.none(),
 };
-
-export type RelayEnvironmentRegistration = "registered" | "unregistered" | "unknown";
-
-export function relayEnvironmentRegistration(
-  state: RelayEnvironmentDiscoveryState,
-  environmentId: string,
-): RelayEnvironmentRegistration {
-  if (state.environments.has(environmentId)) return "registered";
-  return state.listed ? "unregistered" : "unknown";
-}
 
 function validateStatus(
   environment: RelayClientEnvironmentRecord,
