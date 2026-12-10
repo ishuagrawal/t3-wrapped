@@ -38,17 +38,8 @@ import { cn } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentPresentations } from "./state/presentation";
 import { useAtomCommand } from "./state/use-atom-command";
-import {
-  readAgentPairingUrl,
-  type AgentLink,
-  type AgentLinkResult,
-} from "./wrappedAgentPairing";
-import {
-  agentSetupLink,
-  WrappedAgentFailures,
-  WrappedAgentProgress,
-  WrappedAgentSetupLink,
-} from "./wrappedAgentSetup";
+import { readAgentPairingUrl, type AgentLink, type AgentLinkResult } from "./wrappedAgentPairing";
+import { agentSetupLink, WrappedAgentProgress, WrappedAgentSetupLink } from "./wrappedAgentSetup";
 import {
   addressRoute,
   isSafari,

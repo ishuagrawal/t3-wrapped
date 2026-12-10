@@ -74,11 +74,7 @@ function addressBar(hash: string, search = "?year=2026") {
 
 describe("readAgentPairingUrl", () => {
   it.each([
-    [
-      "a single wrapped hash URL",
-      `https://t3-wrapped.vercel.app/#pair=${encode(HERE)}`,
-      [HERE],
-    ],
+    ["a single wrapped hash URL", `https://t3-wrapped.vercel.app/#pair=${encode(HERE)}`, [HERE]],
     [
       "a quoted multi-computer wrapped URL",
       `"https://t3-wrapped.vercel.app/#pair=${encode(HERE)}&pair=${encode(TUNNEL)}"`,
@@ -89,16 +85,8 @@ describe("readAgentPairingUrl", () => {
       `https://t3-wrapped.vercel.app/?pair=${encode(HERE)}&pair=${encode(CONNECT)}`,
       [HERE, CONNECT],
     ],
-    [
-      "an unencoded wrapped query URL",
-      `https://t3-wrapped.vercel.app/?pair=${HERE}`,
-      [HERE],
-    ],
-    [
-      "a wrapped hash-router URL",
-      `https://t3-wrapped.vercel.app/#/?pair=${encode(HERE)}`,
-      [HERE],
-    ],
+    ["an unencoded wrapped query URL", `https://t3-wrapped.vercel.app/?pair=${HERE}`, [HERE]],
+    ["a wrapped hash-router URL", `https://t3-wrapped.vercel.app/#/?pair=${encode(HERE)}`, [HERE]],
     ["a direct T3 Code pairing link", HERE, []],
     ["a bare pairing code", "WHNVE38QDMRJ", []],
     ["a T3 Connect MCP URL", "https://prod-ab12.t3coderelay.com/mcp", []],
@@ -159,10 +147,7 @@ describe("takeAgentLinks", () => {
   });
 
   it("reattaches an unencoded #token= hash when an agent used ?pair=", () => {
-    const { bar, location } = addressBar(
-      "#token=ABCD2345EFGH",
-      "?pair=http://127.0.0.1:3773/pair",
-    );
+    const { bar, location } = addressBar("#token=ABCD2345EFGH", "?pair=http://127.0.0.1:3773/pair");
     const onLinks = vi.fn();
     takeAgentLinks(bar, onLinks);
     expect(onLinks.mock.calls).toEqual([[[HERE]]]);

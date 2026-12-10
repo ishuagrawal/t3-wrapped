@@ -28,8 +28,9 @@ Requires Node 26 and pnpm 12.
 pnpm install
 pnpm dev        # local dev server
 pnpm build      # production build into site/dist
-pnpm preview    # serve the production build
-pnpm typecheck
+pnpm preview    # serve the production build, with the live site's headers
+pnpm check      # formatting, lint, types and tests; GitHub runs this on every push
+pnpm format     # fix formatting
 ```
 
 ## Deploying
@@ -42,6 +43,9 @@ git-ignored `.vercel/` folder), then:
 pnpm deploy:preview      # a preview URL; production is untouched
 pnpm deploy:production   # t3-wrapped.vercel.app
 ```
+
+Both run the checks first and refuse to deploy uncommitted changes. Production also has to be `main`,
+matching GitHub. `site/vercel.json` sets the live site's caching and security headers.
 
 ## License
 

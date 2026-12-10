@@ -48,7 +48,7 @@ export function agentSetupPrompt(site: string): string {
     `   ${site}/#pair=<encoded link>&pair=<encoded link>`,
     "   Always quote the address in shell commands so `&` isn't split. Open it once, within 15 minutes, in my current/default browser (since Safari blocks these links):",
     "   - macOS: check the default https browser (`defaults read com.apple.LaunchServices/com.apple.launchservices.secure LSHandlers`). If it's a non-Safari browser, run `open '<address>'`. Otherwise open it in a currently running non-Safari browser (Chrome, Arc, Brave, Dia, Edge, Firefox, Vivaldi) with `open -a \"<App>\" '<address>'`, or `open -a \"Google Chrome\" '<address>'` if installed; never open Safari.",
-    "   - Windows: PowerShell `Start-Process '<address>'` (or cmd: `start \"\" \"<address>\"`).",
+    '   - Windows: PowerShell `Start-Process \'<address>\'` (or cmd: `start "" "<address>"`).',
     "   - Linux: `xdg-open '<address>'` (WSL: `wslview '<address>'` or `cmd.exe /c start \"\" \"<address>\"`).",
     "",
     "4. Reply with that address so I can open it in my browser or paste it into the setup box on Wrapped if it didn't open automatically. It only works in a browser on this computer. Name any computer you skipped and why, so I can add it myself.",
