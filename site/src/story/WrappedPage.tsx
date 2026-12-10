@@ -987,15 +987,9 @@ function WrappedStory({
             <div className="flex items-center gap-1.5 sm:gap-2">
               {musicToggle}
               {index === LAST ? (
-                <>
-                  <WrappedButton look="round" aria-label={gt`Start over`} onClick={reset}>
-                    <RotateCcwIcon />
-                  </WrappedButton>
-                  <WrappedButton onClick={download}>
-                    <DownloadIcon />
-                    <T>Save card</T>
-                  </WrappedButton>
-                </>
+                <WrappedButton look="round" aria-label={gt`Start over`} onClick={reset}>
+                  <RotateCcwIcon />
+                </WrappedButton>
               ) : null}
               {index > 0 && index < LAST ? (
                 <div className="motion-reduce:hidden">
@@ -1030,7 +1024,12 @@ function WrappedStory({
                     <ArrowRightIcon className="rtl:rotate-180" />
                   )}
                 </WrappedButton>
-              ) : null}
+              ) : (
+                <WrappedButton onClick={download}>
+                  <DownloadIcon />
+                  <T>Save card</T>
+                </WrappedButton>
+              )}
             </div>
           </div>
         </footer>
