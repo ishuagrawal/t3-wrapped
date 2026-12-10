@@ -389,19 +389,22 @@ function WrappedStory({
     };
   }, []);
 
-  // Music runs from the press that starts the story (even while it loads) until the cover returns.
+  // Music runs from the press that starts the story (even while it loads), then on through every
+  // chapter and back on the cover.
   const [music] = useState(createWrappedMusic);
   const [musicMuted, setMusicMuted] = useWrappedMusicMuted();
   const pageVisible = usePageVisible();
-  const inStory = index > 0 || queued;
-  const musicOn = inStory && !musicMuted && pageVisible;
+  const [begun, setBegun] = useState(false);
+  if (index > 0 && !begun) setBegun(true);
+  const hasMusic = begun || queued;
+  const musicOn = hasMusic && !musicMuted && pageVisible;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the story's audio element; a click's effects run inside that click, so browsers allow the sound
   useEffect(() => {
     if (musicOn) music.play();
     else music.pause();
-    if (!inStory) music.rewind();
-  }, [music, musicOn, inStory]);
+    if (!hasMusic) music.rewind();
+  }, [music, musicOn, hasMusic]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the audio element when Wrapped closes
   useEffect(() => () => music.dispose(), [music]);
@@ -689,6 +692,16 @@ function WrappedStory({
     </T>
   );
 
+  const musicToggle = hasMusic ? (
+    <WrappedButton
+      look="round"
+      aria-label={musicMuted ? gt`Turn music on` : gt`Turn music off`}
+      onClick={() => setMusicMuted(!musicMuted)}
+    >
+      {musicMuted ? <VolumeXIcon /> : <Volume2Icon />}
+    </WrappedButton>
+  ) : null;
+
   const activeBackdrop = backdrops[backdropKey({ scene: sceneId })] ?? null;
   const walkthroughBackdrop =
     sceneId === "intro"
@@ -943,12 +956,13 @@ function WrappedStory({
         </main>
 
         <footer className="relative flex min-h-11 shrink-0 items-center sm:min-h-12">
-          {bareCover && standalone?.coverFooter ? (
+          {bareCover && standalone ? (
             <div
               data-wrapped-in=""
-              className="absolute inset-0 flex items-center font-mono text-2xs text-muted-foreground"
+              className="absolute inset-0 flex items-center justify-between gap-2 font-mono text-2xs text-muted-foreground"
             >
-              {standalone.coverFooter}
+              <span>{standalone.coverFooter}</span>
+              {musicToggle}
             </div>
           ) : null}
           <div
@@ -971,15 +985,7 @@ function WrappedStory({
               </span>
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2">
-              {index > 0 ? (
-                <WrappedButton
-                  look="round"
-                  aria-label={musicMuted ? gt`Turn music on` : gt`Turn music off`}
-                  onClick={() => setMusicMuted(!musicMuted)}
-                >
-                  {musicMuted ? <VolumeXIcon /> : <Volume2Icon />}
-                </WrappedButton>
-              ) : null}
+              {musicToggle}
               {index === LAST ? (
                 <>
                   <WrappedButton look="round" aria-label={gt`Start over`} onClick={reset}>
