@@ -6,18 +6,6 @@
     "./client": {
       "types": "./src/client.ts",
       "import": "./src/client.ts"
-    },
-    "./settings": {
-      "types": "./src/settings.ts",
-      "import": "./src/settings.ts"
-    },
-    "./server": {
-      "types": "./src/server.ts",
-      "import": "./src/server.ts"
-    },
-    "./server/usage": {
-      "types": "./src/server/usage.ts",
-      "import": "./src/server/usage.ts"
     }
   },
   "dependencies": {

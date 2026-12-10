@@ -53,6 +53,6 @@ export default defineConfig({
         .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])),
     ),
   },
-  fmt: { ignorePatterns: ["dist/**", "src/i18n/translations/**"] },
+  fmt: { ignorePatterns: ["dist/**"] },
   lint: { ignorePatterns: ["dist/**"] },
 });
