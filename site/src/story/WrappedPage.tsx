@@ -549,10 +549,7 @@ function WrappedStory({
   const goTo = (next: number, moveFocus = true) => {
     if (next < 0 || next > LAST || next === index) return;
     if (next > 0 && !story) {
-      if (!live) {
-        if (pending) setQueued(true);
-        return;
-      }
+      if (!live) return;
       setStory(live);
     }
     if (moveFocus) surface.current?.focus();
@@ -1014,15 +1011,10 @@ function WrappedStory({
                 <WrappedButton
                   look="round"
                   aria-label={gt`Next chapter`}
-                  aria-busy={queued || undefined}
-                  disabled={!story && !live && !pending}
+                  disabled={!story && !live}
                   onClick={() => goTo(index + 1)}
                 >
-                  {queued ? (
-                    <LoaderCircleIcon className="animate-spin" />
-                  ) : (
-                    <ArrowRightIcon className="rtl:rotate-180" />
-                  )}
+                  <ArrowRightIcon className="rtl:rotate-180" />
                 </WrappedButton>
               ) : (
                 <WrappedButton onClick={download}>
