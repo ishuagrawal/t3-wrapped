@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
+import { projectMonogram } from "@t3tools/shared/projectMonogram";
 import { createElement, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { observeResize } from "../../t3code/lib/observeResize";
-import { deriveProjectIdentity } from "../../t3code/projectIdentity";
 import { projectFaviconUrlAtom } from "../../t3code/state/assets";
 import { BAYER4 } from "./dither";
 
@@ -322,7 +322,7 @@ function FaviconShade({ project }: { project: IconProject }) {
   const source: IconSource =
     src && !isProjectFaviconFallbackUrl(src)
       ? { kind: "image", value: src }
-      : { kind: "text", value: deriveProjectIdentity(project.title).monogram };
+      : { kind: "text", value: projectMonogram(project.title) };
   return <IconShade source={source} />;
 }
 
@@ -346,6 +346,6 @@ export function ProjectIconShade({
         ? { kind: "text", value: icon.emoji }
         : icon?.kind === "monogram"
           ? { kind: "text", value: icon.text }
-          : { kind: "text", value: deriveProjectIdentity(title).monogram };
+          : { kind: "text", value: projectMonogram(title) };
   return <IconShade source={source} />;
 }

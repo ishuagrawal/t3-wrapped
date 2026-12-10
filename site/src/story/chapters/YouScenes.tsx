@@ -1,4 +1,4 @@
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var } from "@t3-wrapped/text";
 
 import { T3Wordmark } from "../../t3code/components/T3Wordmark";
 import { PersonaArt, personaGlow } from "../art/PersonaArt";

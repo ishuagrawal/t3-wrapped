@@ -15,16 +15,18 @@ site/src/
   story/      the Wrapped story: its page, chapters/, art/, stats/ and audio/
   setup/      connecting computers: the setup panel, pairing and its clips/
   t3code/     the parts of the T3 Code web app the site runs on
-packages/     trimmed copies of the T3 Code packages the site imports
+packages/
+  text/       the site's copy helpers
+  ...         trimmed copies of the T3 Code packages the site imports
 vercel.json   how Vercel builds the site, and its caching and security headers
 ```
 
 Tests sit next to the code they cover. In `site/src`, `~/` means `t3code/`.
 
-`t3code/` and `packages/` were extracted from the T3 Code monorepo (branch `feat/wrapped-site`,
-commit `a2ad4a137a`) and keep its layout, so they can still be compared with it. Only files the site
-reaches are included. Every dependency is pinned to the version the monorepo used, and `patches/`
-carries its patch to `effect`.
+`t3code/` and T3 Code's packages were extracted from the T3 Code monorepo (branch
+`feat/wrapped-site`, commit `a2ad4a137a`) and keep its layout, so they can still be compared with
+it. They hold only what Wrapped uses: it reads, and never changes anything on a computer. Every
+dependency is pinned to the version the monorepo used, and `patches/` carries its patch to `effect`.
 
 ## Commands
 

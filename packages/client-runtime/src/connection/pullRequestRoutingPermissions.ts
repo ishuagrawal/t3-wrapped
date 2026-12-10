@@ -1,13 +1,12 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { translatableDetail } from "../errors/translatable.ts";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
@@ -77,16 +76,6 @@ function routeConnectionKey(
   }
 }
 
-export function pullRequestRoutingPermissionFor(
-  entry: ConnectionCatalogEntry,
-  permissions: ReadonlyArray<StoredPullRequestRoutingPermission>,
-): PullRequestRoutingPermission {
-  const key = pullRequestRoutingConnectionKey(entry);
-  return key === null
-    ? "off"
-    : (permissions.find((permission) => permission.connectionKey === key)?.permission ?? "off");
-}
-
 export class PullRequestRoutingPermissions extends Context.Reference<{
   readonly get: (entry: ConnectionCatalogEntry) => Effect.Effect<PullRequestRoutingPermission>;
   readonly changes: Stream.Stream<ReadonlyArray<StoredPullRequestRoutingPermission>>;
@@ -112,64 +101,3 @@ export class PullRequestRoutingPermissions extends Context.Reference<{
   }),
 }) {}
 
-export const makePullRequestRoutingPermissions = Effect.fn("makePullRequestRoutingPermissions")(
-  function* (storage: {
-    readonly read: Effect.Effect<
-      ReadonlyArray<StoredPullRequestRoutingPermission>,
-      ConnectionAttemptError
-    >;
-    readonly write: (
-      permissions: ReadonlyArray<StoredPullRequestRoutingPermission>,
-    ) => Effect.Effect<void, ConnectionAttemptError>;
-  }) {
-    const state = yield* SubscriptionRef.make(yield* storage.read);
-    const lock = yield* Semaphore.make(1);
-    const update = (
-      transform: (
-        current: ReadonlyArray<StoredPullRequestRoutingPermission>,
-      ) => ReadonlyArray<StoredPullRequestRoutingPermission>,
-    ) =>
-      lock.withPermits(1)(
-        Effect.gen(function* () {
-          const current = yield* SubscriptionRef.get(state);
-          const next = transform(current);
-          if (next === current) return;
-          yield* storage.write(next);
-          yield* SubscriptionRef.set(state, next);
-        }),
-      );
-    return PullRequestRoutingPermissions.of({
-      get: Effect.fn("PullRequestRoutingPermissions.get")(function (entry) {
-        return SubscriptionRef.get(state).pipe(
-          Effect.map((permissions) => pullRequestRoutingPermissionFor(entry, permissions)),
-        );
-      }),
-      changes: SubscriptionRef.changes(state),
-      set: Effect.fn("PullRequestRoutingPermissions.set")(function (entry, permission) {
-        const connectionKey = pullRequestRoutingConnectionKey(entry);
-        if (connectionKey === null)
-          return Effect.fail(
-            new ConnectionBlockedError({
-              reason: "configuration",
-              ...translatableDetail(
-                msg("This environment does not have a saved connection endpoint."),
-              ),
-            }),
-          );
-        return update((current) => [
-          ...current.filter((value) => value.environmentId !== entry.target.environmentId),
-          ...(permission === "off"
-            ? []
-            : [{ environmentId: entry.target.environmentId, connectionKey, permission }]),
-        ]);
-      }),
-      forget: Effect.fn("PullRequestRoutingPermissions.forget")(function (environmentId) {
-        return update((current) =>
-          current.some((permission) => permission.environmentId === environmentId)
-            ? current.filter((permission) => permission.environmentId !== environmentId)
-            : current,
-        );
-      }),
-    });
-  },
-);

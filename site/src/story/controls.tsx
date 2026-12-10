@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { Input, type InputProps } from "../t3code/components/ui/input";
 import { cn } from "../t3code/lib/utils";
 
 /**
@@ -34,10 +33,16 @@ export function WrappedNudge({ children }: { readonly children: ReactNode }) {
 }
 
 /** The pairing field: a dark inset pill whose rim turns to the accent while focused. */
-export function WrappedField({ className, ...props }: Omit<InputProps, "unstyled">) {
+export function WrappedField({ className, ...props }: ComponentProps<"input">) {
   return (
     <span data-wrapped-field="" className={cn("flex", className)}>
-      <Input unstyled {...props} />
+      <span data-size="default" data-slot="input-control">
+        <input
+          data-slot="input"
+          className="h-8.5 w-full min-w-0 rounded-[inherit] px-[calc(--spacing(3)-1px)] leading-8.5 outline-none placeholder:text-placeholder sm:h-7.5 sm:leading-7.5 [transition:background-color_5000000s_ease-in-out_0s]"
+          {...props}
+        />
+      </span>
     </span>
   );
 }

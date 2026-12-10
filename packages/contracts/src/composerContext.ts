@@ -31,7 +31,6 @@ export const COMPOSER_CONTEXT_KINDS = [
   "environment",
   "response",
 ] as const;
-export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
 const CONTEXT_ID_MAX_CHARS = 128;
 const CONTEXT_ID_PATTERN = /^[a-z0-9_-]+$/i;
@@ -53,12 +52,6 @@ export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isPattern(CONTEXT_ID_PATTERN),
 ).pipe(Schema.brand("ComposerContextId"));
 export type ComposerContextId = typeof ComposerContextId.Type;
-
-export const ComposerContextReferenceId = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
-  Schema.isPattern(CONTEXT_ID_PATTERN),
-).pipe(Schema.brand("ComposerContextReferenceId"));
-export type ComposerContextReferenceId = typeof ComposerContextReferenceId.Type;
 
 export const ComposerContextKind = TrimmedNonEmptyString.check(
   Schema.isPattern(CONTEXT_KIND_PATTERN),

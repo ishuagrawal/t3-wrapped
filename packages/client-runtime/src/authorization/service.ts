@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
   AuthAccessTokenType,
@@ -838,9 +838,6 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
   });
 });
 
-export const make = makeWithOptions();
-
 export const layerWithOptions = (options: RemoteEnvironmentAuthorizationOptions = {}) =>
   Layer.effect(RemoteEnvironmentAuthorization, makeWithOptions(options));
 
-export const layer = layerWithOptions();

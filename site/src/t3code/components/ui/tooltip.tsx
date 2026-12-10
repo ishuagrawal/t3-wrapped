@@ -1,21 +1,11 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import {
-  createContext,
-  use,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type RefObject,
-} from "react";
+import { createContext, use, useEffect, useRef, type RefObject } from "react";
 
 import { cn } from "~/lib/utils";
-import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
+import type { HintProps } from "./hint";
 
 // Base UI's default, restated because a padding object zeroes the sides it omits.
 const COLLISION_PADDING = 5;
-
-const TooltipProvider = TooltipPrimitive.Provider;
 
 type TooltipActionsRef = RefObject<TooltipPrimitive.Root.Actions | null>;
 
@@ -48,25 +38,6 @@ const TooltipScrollContext = createContext<{
   tracker: TooltipHoverTracker;
   holdPositionOnExit: boolean;
 } | null>(null);
-
-function TooltipScrollDismissArea({
-  holdPositionOnExit = false,
-  onScrollCapture,
-  ...props
-}: ComponentProps<"div"> & { holdPositionOnExit?: boolean }) {
-  const [tracker] = useState(createTooltipHoverTracker);
-  return (
-    <TooltipScrollContext value={{ tracker, holdPositionOnExit }}>
-      <div
-        {...props}
-        onScrollCapture={(event) => {
-          onScrollCapture?.(event);
-          tracker.dismissUnfocused();
-        }}
-      />
-    </TooltipScrollContext>
-  );
-}
 
 function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
   const tracker = useTooltipScrollTracker();
@@ -110,7 +81,7 @@ function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
 }
 
 function TooltipPositioner(props: TooltipPrimitive.Positioner.Props) {
-  const titlebarHeight = useNativeTitlebarHeight();
+  const titlebarHeight = 0;
   const holdPositionOnExit = use(TooltipScrollContext)?.holdPositionOnExit;
   return (
     <TooltipPrimitive.Positioner
@@ -175,15 +146,13 @@ function TooltipPopup({
 
 /** The enclosing TooltipScrollDismissArea's tracker, for triggers that bypass TooltipTrigger. */
 const useTooltipScrollTracker = () => use(TooltipScrollContext)?.tracker ?? null;
-/** Whether the enclosing TooltipScrollDismissArea keeps a closing tooltip where it opened. */
-const useTooltipHoldPositionOnExit = () => use(TooltipScrollContext)?.holdPositionOnExit ?? false;
 
-export {
-  TooltipProvider,
-  Tooltip,
-  TooltipTrigger,
-  TooltipPopup,
-  TooltipScrollDismissArea,
-  useTooltipHoldPositionOnExit,
-  useTooltipScrollTracker,
-};
+/** A trigger with a tooltip under it. Use `Hint` from ./hint, which loads this when needed. */
+export default function HintTooltip({ trigger, text, children }: HintProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={trigger}>{children}</TooltipTrigger>
+      <TooltipPopup side="bottom">{text}</TooltipPopup>
+    </Tooltip>
+  );
+}

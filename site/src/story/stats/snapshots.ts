@@ -69,7 +69,7 @@ export function withSnapshots(
       const snapshot = used.get(usage.environmentId);
       return snapshot === undefined
         ? usage
-        : { ...usage, isPending: false, error: null, accessRequests: [], summary: snapshot.usage };
+        : { ...usage, isPending: false, error: null, summary: snapshot.usage };
     }),
     history: reads.history.map((history): ReadThreads => {
       const snapshot = used.get(history.environmentId);

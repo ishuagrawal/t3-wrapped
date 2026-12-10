@@ -1,5 +1,5 @@
 import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import {
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
@@ -106,11 +106,6 @@ const remoteApiBaseUrl = (httpBaseUrl: string): string => {
   url.hash = "";
   return url.toString();
 };
-
-export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
-  HttpApiClient.make(EnvironmentHttpApi, {
-    baseUrl: remoteApiBaseUrl(httpBaseUrl),
-  });
 
 export const makeEnvironmentHttpApiGroupClient = <
   Group extends keyof typeof EnvironmentHttpApi.groups,

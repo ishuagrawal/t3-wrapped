@@ -17,8 +17,6 @@ const slugSchema = TrimmedNonEmptyString.check(
 export const ProviderDriverKind = slugSchema.pipe(Schema.brand("ProviderDriverKind"));
 export type ProviderDriverKind = typeof ProviderDriverKind.Type;
 
-export const isProviderDriverKind = Schema.is(ProviderDriverKind);
-
 export const ProviderInstanceId = slugSchema.pipe(Schema.brand("ProviderInstanceId"));
 export type ProviderInstanceId = typeof ProviderInstanceId.Type;
 
@@ -66,11 +64,6 @@ export type ProviderInstanceEnvironmentVariable = typeof ProviderInstanceEnviron
 export const ProviderInstanceEnvironment = Schema.Array(ProviderInstanceEnvironmentVariable);
 export type ProviderInstanceEnvironment = typeof ProviderInstanceEnvironment.Type;
 
-/** What drivers receive: every secret reference has been read into a plain value. */
-export type ResolvedProviderInstanceEnvironment = ReadonlyArray<
-  Omit<ProviderInstanceEnvironmentVariable, "value"> & { readonly value: string }
->;
-
 /** Whether T3 may read this provider's local usage files and sign-in. Unset means not asked yet. */
 export const ProviderUsageAccess = Schema.Literals(["allowed", "denied"]);
 export type ProviderUsageAccess = typeof ProviderUsageAccess.Type;
@@ -87,34 +80,3 @@ export const ProviderInstanceConfig = Schema.Struct({
 });
 export type ProviderInstanceConfig = typeof ProviderInstanceConfig.Type;
 
-/** The user's answer recorded on an instance; a default instance with no entry gets one. */
-export const withProviderUsageAccess = (
-  instance: ProviderInstanceConfig | undefined,
-  driver: ProviderDriverKind,
-  usageAccess: ProviderUsageAccess,
-): ProviderInstanceConfig => ({ ...(instance ?? { driver }), usageAccess });
-
-export const ProviderInstanceMutation = Schema.Union([
-  Schema.Struct({
-    operation: Schema.Literal("create"),
-    instanceId: ProviderInstanceId,
-    instance: ProviderInstanceConfig,
-  }),
-  Schema.Struct({
-    operation: Schema.Literal("upsert"),
-    instanceId: ProviderInstanceId,
-    instance: ProviderInstanceConfig,
-  }),
-  Schema.Struct({
-    operation: Schema.Literal("remove"),
-    instanceId: ProviderInstanceId,
-  }),
-]);
-export type ProviderInstanceMutation = typeof ProviderInstanceMutation.Type;
-
-export const ProviderInstanceConfigMap = Schema.Record(ProviderInstanceId, ProviderInstanceConfig);
-export type ProviderInstanceConfigMap = typeof ProviderInstanceConfigMap.Type;
-
-/** Driver-kind ids keep stored selections routable without migration. */
-export const defaultInstanceIdForDriver = (driver: ProviderDriverKind): ProviderInstanceId =>
-  ProviderInstanceId.make(driver);

@@ -1,4 +1,4 @@
-import { msg } from "gt-i18n";
+import { msg } from "@t3-wrapped/text";
 import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,

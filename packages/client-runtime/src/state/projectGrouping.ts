@@ -6,27 +6,17 @@ import {
   type ScopedProjectRef,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
 
 import type { EnvironmentProject } from "./models.ts";
 import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
-import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { resolveText, msg } from "@t3-wrapped/text";
+import type { Resolve } from "@t3-wrapped/text";
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
 export interface ProjectGroupingSettings {
   readonly sidebarProjectGroupingMode: SidebarProjectGroupingMode;
   readonly sidebarProjectGroupingOverrides: Record<string, SidebarProjectGroupingMode>;
-}
-
-export type ProjectGroupingMode = SidebarProjectGroupingMode;
-
-export function selectProjectGroupingSettings(settings: ClientSettings): ProjectGroupingSettings {
-  return {
-    sidebarProjectGroupingMode: settings.sidebarProjectGroupingMode,
-    sidebarProjectGroupingOverrides: settings.sidebarProjectGroupingOverrides,
-  };
 }
 
 function uniqueNonEmptyValues(values: ReadonlyArray<string | null | undefined>): string[] {
@@ -88,19 +78,6 @@ export function selectGroupDefaultProject<
   return projects.find(isRepositoryRootProject) ?? projects[0];
 }
 
-/**
- * The members a group's icon falls back to, in order, when its representative has no icon.
- * A repository root often has none while a project nested in it does.
- */
-export function groupIconFallbacks<
-  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
->(members: ReadonlyArray<TProject>, representative: Pick<TProject, "environmentId" | "id">) {
-  return members.filter(
-    (member) =>
-      member.environmentId !== representative.environmentId || member.id !== representative.id,
-  );
-}
-
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
@@ -112,12 +89,6 @@ export function derivePhysicalProjectKey(
 }
 
 function deriveProjectGroupingOverrideKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
-): string {
-  return derivePhysicalProjectKey(project);
-}
-
-export function getProjectOrderKey(
   project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
@@ -194,58 +165,6 @@ export function deriveLogicalProjectKeyFromSettings(
     groupingMode: resolveProjectGroupingMode(project, settings),
     groupScratchProjects: options?.groupScratchProjects ?? false,
   });
-}
-
-/** The checkout a new thread in `project`'s group starts in on its environment: the group's root. */
-export function resolveGroupDefaultProject<TProject extends EnvironmentProject>(
-  project: TProject,
-  projects: ReadonlyArray<TProject>,
-  settings: ProjectGroupingSettings,
-): TProject {
-  const groupKey = deriveLogicalProjectKeyFromSettings(project, settings);
-  return (
-    projects.find(
-      (candidate) =>
-        candidate.environmentId === project.environmentId &&
-        isRepositoryRootProject(candidate) &&
-        deriveLogicalProjectKeyFromSettings(candidate, settings) === groupKey,
-    ) ?? project
-  );
-}
-
-export function resolveScratchProjectScopeKey(
-  key: string | null,
-  projects: ReadonlyArray<
-    Pick<
-      EnvironmentProject,
-      "environmentId" | "id" | "workspaceRoot" | "repositoryIdentity" | "isScratch"
-    >
-  >,
-  settings: ProjectGroupingSettings = {
-    sidebarProjectGroupingMode: "repository",
-    sidebarProjectGroupingOverrides: {},
-  },
-): string | null {
-  if (key === null || key === SCRATCH_PROJECT_SCOPE_KEY) return key;
-  if (
-    projects.some(
-      (project) =>
-        deriveLogicalProjectKeyFromSettings(project, settings, { groupScratchProjects: true }) ===
-        key,
-    )
-  ) {
-    return key;
-  }
-  return projects.some((project) => {
-    if (!project.isScratch) return false;
-    const mode = resolveProjectGroupingMode(project, settings);
-    return (
-      derivePhysicalProjectKey(project) === key ||
-      (mode !== "separate" && deriveRepositoryScopedKey(project, mode) === key)
-    );
-  })
-    ? SCRATCH_PROJECT_SCOPE_KEY
-    : key;
 }
 
 export function deriveProjectGroupLabel(input: {
@@ -327,14 +246,6 @@ export interface ProjectGroup<TProject extends EnvironmentProject = EnvironmentP
   readonly archived: boolean;
 }
 
-/** The groups a project picker offers: archived groups left out, pinned ones first. */
-export function pickableProjectGroups<
-  TGroup extends { readonly pinned: boolean; readonly archived: boolean },
->(groups: ReadonlyArray<TGroup>): TGroup[] {
-  const open = groups.filter((group) => !group.archived);
-  return [...open.filter((group) => group.pinned), ...open.filter((group) => !group.pinned)];
-}
-
 export function isPickableProjectMember(member: Pick<EnvironmentProject, "archivedAt">): boolean {
   return member.archivedAt == null;
 }
@@ -386,7 +297,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
     readonly preferredEnvironmentId?: EnvironmentId | null;
     readonly groupScratchProjects?: boolean;
   },
-  resolve: M = mFallback,
+  resolve: Resolve = resolveText,
 ): ReadonlyArray<ProjectGroup<TProject>> {
   const projectsByPhysicalKey = new Map<string, TProject[]>();
   for (const project of input.projects) {
@@ -471,24 +382,3 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(
   });
 }
 
-export function sortProjectsByGroupOrder<
-  TProject extends { readonly id: string; readonly environmentId: string },
->(
-  projects: ReadonlyArray<TProject>,
-  groups: ReadonlyArray<{
-    readonly memberProjectRefs: ReadonlyArray<ScopedProjectRef>;
-    readonly pinned: boolean;
-    readonly archived: boolean;
-  }>,
-): TProject[] {
-  const rankByProject = new Map<string, number>();
-  pickableProjectGroups(groups).forEach((group, rank) => {
-    for (const ref of group.memberProjectRefs) {
-      const key = `${ref.environmentId}\0${ref.projectId}`;
-      if (!rankByProject.has(key)) rankByProject.set(key, rank);
-    }
-  });
-  const rankOf = (project: TProject) =>
-    rankByProject.get(`${project.environmentId}\0${project.id}`) ?? groups.length;
-  return [...projects].sort((left, right) => rankOf(left) - rankOf(right));
-}

@@ -1,4 +1,4 @@
-import { Plural, T, Var } from "gt-react";
+import { Plural, T, Var } from "@t3-wrapped/text";
 import { ArrowRightIcon } from "lucide-react";
 import type { UsageProviderKind } from "@t3tools/contracts";
 import type { ComponentProps, ReactNode } from "react";
@@ -6,7 +6,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { observeResize } from "../../t3code/lib/observeResize";
 import { cn } from "../../t3code/lib/utils";
 import { T3_WORDMARK_PATH } from "../../t3code/components/T3Wordmark";
-import { useProjects } from "../../t3code/state/entities";
+import { useProjects } from "../../t3code/state/projects";
 import { shortModelName, type SceneProps } from "../labels";
 import {
   Chip,

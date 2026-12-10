@@ -1,4 +1,4 @@
-import { T } from "gt-react";
+import { T } from "@t3-wrapped/text";
 import {
   ArrowUpRightIcon,
   CheckIcon,

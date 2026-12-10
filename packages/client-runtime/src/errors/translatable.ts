@@ -1,24 +1,19 @@
-import { isMsg, mFallback, type M, type Msg } from "gt-i18n";
+import { resolveText, type Resolve } from "@t3-wrapped/text";
 import * as Schema from "effect/Schema";
-
-/** What `msg()` returns: plain text, or an object that carries the text's values or context. */
-export type Marked = string | Msg;
-export const Marked = Schema.Union([Schema.String, Schema.declare(isMsg)]);
-export const isMarked = Schema.is(Marked);
 
 /**
  * One or more `msg()` sentences shown together, joined by a space. Errors carry it beside
  * their English `message` so logs and English comparisons keep working.
  */
-export type MarkedText = ReadonlyArray<Marked>;
-export const MarkedText = Schema.Array(Marked);
+export type MarkedText = ReadonlyArray<string>;
+export const MarkedText = Schema.Array(Schema.String);
 const isMarkedText = Schema.is(MarkedText);
 
 export function markedTextEnglish(text: MarkedText): string {
   return resolveMarkedText(text);
 }
 
-export function resolveMarkedText(text: MarkedText, resolve: M = mFallback): string {
+export function resolveMarkedText(text: MarkedText, resolve: Resolve = resolveText): string {
   return text.map((sentence) => resolve(sentence)).join(" ");
 }
 
@@ -45,23 +40,10 @@ export function errorI18nMessage(error: unknown): MarkedText | undefined {
 }
 
 /**
- * What to show for an error: its marked text in the active language when it has one,
- * otherwise its non-empty `message`, otherwise null.
- */
-export function errorDisplayMessage(error: unknown, resolve: M = mFallback): string | null {
-  const text = errorI18nMessage(error);
-  if (text !== undefined) return resolveMarkedText(text, resolve);
-  if (typeof error !== "object" || error === null || !("message" in error)) return null;
-  return typeof error.message === "string" && error.message.trim().length > 0
-    ? error.message
-    : null;
-}
-
-/**
  * A thrown `Error`'s text in the active language, its plain `message` (even empty) when it has no
  * marked text, and null for anything that is not an `Error`.
  */
-export function thrownErrorMessage(error: unknown, resolve: M = mFallback): string | null {
+export function thrownErrorMessage(error: unknown, resolve: Resolve = resolveText): string | null {
   if (!(error instanceof Error)) return null;
   const text = errorI18nMessage(error);
   return text === undefined ? error.message : resolveMarkedText(text, resolve);
@@ -76,24 +58,6 @@ export function detailFromError(error: { readonly message: string }): {
   return text === undefined
     ? { detail: error.message }
     : { detail: error.message, i18nMessage: text };
-}
-
-/** Carries another error's message, and its marked text when it has one, into `message`. */
-export function messageFromError(error: { readonly message: string }): {
-  readonly message: string;
-  readonly i18nMessage?: MarkedText;
-} {
-  const text = errorI18nMessage(error);
-  return text === undefined
-    ? { message: error.message }
-    : { message: error.message, i18nMessage: text };
-}
-
-/** A plain `Error` whose `message` stays English and that carries its marked text. */
-export function translatableError(
-  ...text: MarkedText
-): Error & { readonly i18nMessage: MarkedText } {
-  return Object.assign(new Error(markedTextEnglish(text)), { i18nMessage: text });
 }
 
 /**

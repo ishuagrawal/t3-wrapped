@@ -1,13 +1,8 @@
 import type { DpopFailureReason } from "@t3tools/contracts";
-import {
-  T3CHAT_PLAN_TUNNEL_LIMITS,
-  type RelayEnvironmentStatusResponse,
-  type RelayProtectedError,
-} from "@t3tools/contracts/relay";
-import { mFallback, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import { T3CHAT_PLAN_TUNNEL_LIMITS, type RelayProtectedError } from "@t3tools/contracts/relay";
+import { msg } from "@t3-wrapped/text";
 
-import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
+import { type MarkedText } from "../errors/translatable.ts";
 
 export const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
@@ -103,13 +98,6 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
   }
 }
 
-export function relayProtectedErrorMessage(
-  error: RelayProtectedError,
-  resolve: M = mFallback,
-): string {
-  return resolveMarkedText(relayProtectedErrorText(error), resolve);
-}
-
 // The relay cuts off a request it cannot finish in time with a 504 that no
 // endpoint declares, so the client sees only the status.
 export const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
@@ -127,29 +115,3 @@ export function relayRequestFailureText(error: {
   return null;
 }
 
-export function relayRequestFailureDetail(
-  error: {
-    readonly relayError?: RelayProtectedError | undefined;
-    readonly status?: number | undefined;
-  },
-  resolve: M = mFallback,
-): string | null {
-  const text = relayRequestFailureText(error);
-  return text === null ? null : resolveMarkedText(text, resolve);
-}
-
-export function relayOfflineReasonMessage(
-  status: Pick<RelayEnvironmentStatusResponse, "offlineReason">,
-  resolve: M = mFallback,
-): string | null {
-  switch (status.offlineReason) {
-    case "tunnel_released":
-      return resolve(
-        msg(
-          "Offline for a while, so its T3 Connect tunnel was removed. Start T3 Code on that computer and update it to the latest version to reconnect.",
-        ),
-      );
-    case undefined:
-      return null;
-  }
-}
