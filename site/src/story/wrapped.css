@@ -803,6 +803,15 @@
   height: 1.125rem;
 }
 
+/* The bottom bar sits on the page, not the night sky, so in light mode its glass is dark. */
+:root:not(.dark) footer [data-wrapped-button] {
+  --w-fg: var(--foreground);
+}
+
+:root:not(.dark) footer [data-wrapped-button]:focus-visible {
+  outline-color: var(--foreground);
+}
+
 @media (hover: hover) and (pointer: fine) {
   [data-wrapped-button="primary"]:hover:not(:disabled):not(:active) {
     background-color: color-mix(in oklab, var(--w-accent) 90%, white);
