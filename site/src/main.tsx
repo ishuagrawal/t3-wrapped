@@ -15,6 +15,7 @@ import { deleteLegacyDatabases } from "./t3code/connection/legacyStorage";
 import { environmentPresentations } from "./t3code/state/presentation";
 import { createAgentLinks, takeAgentLinks } from "./setup/agentPairing";
 import { WrappedAgentFailures } from "./setup/AgentSetup";
+import { createAgentTries } from "./setup/agentTries";
 import { siteMachines } from "./setup/machines";
 import { createSnapshotCache, useSnapshots } from "./setup/snapshotCache";
 import {
@@ -27,7 +28,12 @@ import { applySystemTheme } from "./theme";
 
 const snapshotCache = createSnapshotCache();
 void snapshotCache.load();
-const agentLinks = createAgentLinks();
+const agentTries = createAgentTries(() => window.localStorage);
+window.addEventListener("storage", agentTries.refresh);
+const agentLinks = createAgentLinks((links) => {
+  if (links.some(({ status }) => status === "failed")) agentTries.failed();
+  else agentTries.connected();
+});
 takeAgentLinks(window, agentLinks.add);
 
 /** Ends live access to computers. What they reported stays in the snapshot cache. */
@@ -70,10 +76,14 @@ function SiteWrappedPage() {
       setAdding(null);
     });
   }, [connecting, connectLink]);
+  const tries = useSyncExternalStore(agentTries.subscribe, agentTries.getSnapshot);
   const agentFailures =
     !connecting && links.some(({ status }) => status === "failed") ? (
       <WrappedAgentFailures
         links={links}
+        help={
+          connected ? { failed: tries.failed, onAddYourself: () => setAdding("steps") } : undefined
+        }
         onRetry={agentLinks.retry}
         onDismiss={agentLinks.dismiss}
       />
@@ -114,6 +124,9 @@ function SiteWrappedPage() {
               }}
               agentLinks={connecting ? links : []}
               agentFailures={agentFailures}
+              agentTries={tries}
+              onAsk={agentTries.asked}
+              onPaired={agentTries.connected}
             />
           ) : null,
         // While setting up, the panel carries this line so the cover fits short screens.

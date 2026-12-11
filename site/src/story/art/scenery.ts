@@ -75,6 +75,8 @@ const SHOTS: Record<SceneId, Shot> = {
     picture: 0.45,
     sets: [world(0.78, 2.37, 1.5, "ocean", { backlit: true })],
     dust: [],
+    // Its setup and small print run further down than other slides' words.
+    words: [0.2, 0.6, 0.32, 0.56],
   },
   tokens: {
     layout: "split",

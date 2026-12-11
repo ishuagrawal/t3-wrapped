@@ -38,7 +38,13 @@ import { appAtomRegistry } from "../t3code/rpc/atomRegistry";
 import { environmentPresentations } from "../t3code/state/presentation";
 import { useAtomCommand } from "../t3code/state/use-atom-command";
 import { readAgentPairingUrl, type AgentLink, type AgentLinkResult } from "./agentPairing";
-import { agentSetupLink, WrappedAgentProgress, WrappedAgentSetupLink } from "./AgentSetup";
+import {
+  agentSetupLink,
+  WrappedAgentHelp,
+  WrappedAgentProgress,
+  WrappedAgentSetupLink,
+} from "./AgentSetup";
+import type { AgentTries } from "./agentTries";
 import type { SiteMachine } from "./machines";
 import {
   addressRoute,
@@ -311,7 +317,7 @@ function useProblemText() {
             return gt`Your browser blocked this page from reaching T3 Code on this computer. Allow it in the site settings next to the address bar, then try again.`;
           }
           if (at.via === "agent") {
-            return gt`Couldn't reach T3 Code at ${{ host }}, where your T3 agent's link leads. Make sure T3 Code is open there, then ask your agent for a new link.`;
+            return gt`Couldn't reach T3 Code at ${{ host }}.`;
           }
           return at.via === "code"
             ? gt`Couldn't reach T3 Code on this computer. Make sure it's open, then try again. If it is, paste the whole link from Copy link instead of the code.`
@@ -670,6 +676,9 @@ export function WrappedSetupPanel({
   onAgentLinks,
   agentLinks,
   agentFailures,
+  agentTries,
+  onAsk,
+  onPaired,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -685,6 +694,11 @@ export function WrappedSetupPanel({
   readonly agentLinks: readonly AgentLink[];
   /** Why some of the agent's links didn't work, if any didn't. */
   readonly agentFailures: ReactNode;
+  /** How connecting through the agent has gone, which decides what to try next. */
+  readonly agentTries: AgentTries;
+  readonly onAsk: () => void;
+  /** A computer was added by hand. */
+  readonly onPaired: () => void;
 }) {
   const [route, setRoute] = useState<Route>("connect");
   const clip = adding ? ROUTE_CLIPS[route] : THIS_COMPUTER_CLIP;
@@ -707,6 +721,9 @@ export function WrappedSetupPanel({
   const [busy, setBusy] = useState(false);
   const connecting = agentLinks.length > 0;
   const safari = isSafari(navigator.userAgent);
+  const asked = agentTries.askedAt !== null;
+  /** After a second failed try, setting up by hand comes first. */
+  const byHand = agentTries.failed > 1;
 
   // Each step is named for the control to click; the caption spells out the whole instruction,
   // with the names of the controls lit so they match what the clip shows.
@@ -955,6 +972,7 @@ export function WrappedSetupPanel({
         field.current?.focus({ preventScroll: true });
         return null;
       case "paired":
+        onPaired();
         onDone();
         return null;
       case "failed": {
@@ -1026,7 +1044,7 @@ export function WrappedSetupPanel({
     <div
       data-setup=""
       data-open={open || undefined}
-      className="relative isolate w-[34rem] max-w-[calc(100vw-3rem)]"
+      className="relative isolate w-[34rem] max-w-[calc(100vw-5rem)]"
       onKeyDown={(event) => {
         if (connecting || !(open || adding) || event.key !== "Escape") return;
         event.preventDefault();
@@ -1041,26 +1059,49 @@ export function WrappedSetupPanel({
             <WrappedAgentProgress links={agentLinks} />
           ) : (
             <>
-              <p
-                data-setup-item=""
-                className="max-w-[34ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg"
-              >
-                {adding ? (
-                  <T>Your T3 agent can add your other computers for you. Or add one yourself.</T>
-                ) : reconnect ? (
-                  <T>
-                    T3 Code no longer accepts this browser's link. Make a new one to see your year.
-                  </T>
-                ) : (
-                  <T>Your T3 agent can connect your computers for you. Or set it up yourself.</T>
-                )}
-              </p>
+              {agentTries.failed > 0 ? (
+                <WrappedAgentHelp failed={agentTries.failed}>{agentFailures}</WrappedAgentHelp>
+              ) : (
+                <p
+                  data-setup-item=""
+                  role={asked ? "status" : undefined}
+                  className="max-w-[34ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg"
+                >
+                  {asked ? (
+                    <T>
+                      Send the message in T3 Code and keep your computers on. Your agent opens
+                      Wrapped when it's done.
+                    </T>
+                  ) : adding ? (
+                    <T>
+                      Turn on your other computers and open T3 Code. Then your T3 agent can add
+                      them.
+                    </T>
+                  ) : reconnect ? (
+                    <T>
+                      T3 Code no longer accepts this browser's link. Make a new one to see your
+                      year.
+                    </T>
+                  ) : (
+                    <T>
+                      Turn on your computers and open T3 Code. Then your T3 agent can connect them.
+                    </T>
+                  )}
+                </p>
+              )}
               <div data-setup-item="" className="mt-7 flex flex-wrap items-center gap-3">
-                <WrappedAgentSetupLink />
-                <WrappedButton ref={opener} look="quiet" autoFocus={adding} onClick={openSteps}>
+                {byHand ? null : (
+                  <WrappedAgentSetupLink again={asked || agentTries.failed > 0} onAsk={onAsk} />
+                )}
+                <WrappedButton
+                  ref={opener}
+                  look={byHand ? "primary" : "quiet"}
+                  autoFocus={adding}
+                  onClick={openSteps}
+                >
                   {adding ? (
                     <T>Add one yourself</T>
-                  ) : reconnect ? (
+                  ) : reconnect && agentTries.failed === 0 ? (
                     <T>Reconnect</T>
                   ) : (
                     <T>Set it up yourself</T>
@@ -1069,6 +1110,7 @@ export function WrappedSetupPanel({
                     <ArrowRightIcon className="rtl:rotate-180" />
                   </WrappedNudge>
                 </WrappedButton>
+                {byHand ? <WrappedAgentSetupLink look="quiet" again onAsk={onAsk} /> : null}
                 {adding ? (
                   <WrappedButton look="quiet" onClick={onDone}>
                     <T>Cancel</T>
@@ -1308,11 +1350,9 @@ export function WrappedSetupPanel({
         >
           {error}
         </p>
-      ) : (
+      ) : !open && agentFailures !== null ? null : (
         <p data-wrapped-glide="fade" className={cn("px-0.5", open ? "mt-3" : "mt-5")}>
-          {!open && agentFailures !== null ? (
-            agentFailures
-          ) : address !== null ? (
+          {address !== null ? (
             <span className="block font-mono text-2xs leading-relaxed text-pretty text-(--w-muted) [&_strong]:font-medium [&_strong]:text-(--w-fg)">
               <T>
                 Connecting to{" "}

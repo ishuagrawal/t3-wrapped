@@ -184,11 +184,14 @@ describe("createAgentLinks", () => {
   });
 
   it("spends each code once when it is started twice", async () => {
-    const links = createAgentLinks();
+    const settled = vi.fn();
+    const links = createAgentLinks(settled);
     links.add([HERE]);
     const connect = vi.fn(async () => ok("Mac"));
     await Promise.all([links.run(connect), links.run(connect)]);
+    await links.run(connect);
     expect(connect).toHaveBeenCalledTimes(1);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(links.getSnapshot());
   });
 
   it("picks up links that arrive while others connect", async () => {

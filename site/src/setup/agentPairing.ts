@@ -126,7 +126,10 @@ const inFlight = ({ status }: AgentLink) => status === "waiting" || status === "
  * The links an agent gave, connected one at a time. It lives outside the page's panels, which come
  * and go as the first computer connects, so each link's result is still there to show.
  */
-export function createAgentLinks() {
+export function createAgentLinks(
+  /** Told how each batch ended. */
+  onSettled: (links: readonly AgentLink[]) => void = () => {},
+) {
   let links: readonly AgentLink[] = [];
   let running = false;
   const listeners = new Set<() => void>();
@@ -159,6 +162,7 @@ export function createAgentLinks() {
     run: async (connect: (link: string) => Promise<AgentLinkResult>) => {
       if (running) return;
       running = true;
+      let tried = 0;
       try {
         for (
           let next = links.find(({ status }) => status === "waiting");
@@ -166,6 +170,7 @@ export function createAgentLinks() {
           next = links.find(({ status }) => status === "waiting")
         ) {
           const { link } = next;
+          tried += 1;
           update(link, { status: "connecting" });
           const result = await connect(link).catch((cause: unknown): AgentLinkResult => ({
             label: null,
@@ -173,6 +178,7 @@ export function createAgentLinks() {
           }));
           update(link, { ...result, status: result.error === null ? "connected" : "failed" });
         }
+        if (tried > 0) onSettled(links);
       } finally {
         running = false;
       }

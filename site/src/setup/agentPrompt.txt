@@ -1,0 +1,56 @@
+Connect my T3 Wrapped ({site}) to T3 Code on every computer I use, in one link.
+
+The page only reads, and nothing is uploaded: it reads T3 Code directly in my browser. Don't install, start or change anything. Don't ask me questions unless something is blocked.
+
+Ground rules
+- Each pairing code works once and lasts 15 minutes. Opening the page uses it. Never open, fetch, preview or reopen the same address. If a new address is needed, make fresh codes for every computer.
+- A http://127.0.0.1 link only works in a browser on the computer it was made for. An https:// address works from any computer. Use https:// for every computer that has one, including this one.
+- Run t3 from the home folder, not a git worktree. On Windows PowerShell use `Set-Location ~;` instead of `cd ~ &&`. If t3 isn't on PATH, try "$T3CODE_CLI_PATH" (PowerShell: $env:T3CODE_CLI_PATH), ~/.t3/bin/t3 (Windows: %USERPROFILE%\.t3\bin\t3.cmd), or the newest t3 under ~/.t3/runtime/versions/.
+- PAIR means: cd ~ && t3 pair --scope orchestration:read --scope diagnostics:read --ttl 15m --label "T3 Wrapped"
+
+1. Find my computers
+   - This computer.
+   - Linked computers: run `cd ~ && t3 environment list --json`. Every entry with status "reachable" is mine. Note its environmentId, label and https:// origin from urls (*.t3coderelay.com, *.ts.net or any https:// origin).
+   - SSH computers: any I name, plus clearly personal hosts in ~/.ssh/config. Skip wildcards, code hosts like github.com, and work, production or shared servers. If unsure, skip it and name it in your reply.
+   - Count each computer once. If a computer is both linked and in SSH, use its linked https:// address.
+
+2. This computer: run PAIR. Note the label from the "Pairing with <label> (...)" line, the port from "Pairing URL:" (or ~/.t3/userdata/server-runtime.json) and the token from "Token:".
+
+3. Each linked computer (start them all at once):
+   - If you can also reach it over SSH, run PAIR and `t3 environment list --json` there, as in step 4.
+   - Otherwise start one small helper agent there with T3 Code's tools: call t3_project_list with its environmentId and pick "No project" (or any project). Call orchestrator_capabilities with its environmentId and pick an available model, or leave the model out to inherit. Then call delegate_task with target.environmentId and target.projectId. Give it this brief:
+     "Run these two commands once each from the home folder, then reply. Change nothing, install nothing, start nothing, spawn nothing.
+      1) cd ~ && t3 pair --scope orchestration:read --scope diagnostics:read --ttl 15m --label "T3 Wrapped"
+      2) cd ~ && t3 environment list --json
+      On Windows PowerShell use `Set-Location ~;` instead of `cd ~ &&`. If t3 isn't on PATH, try "$T3CODE_CLI_PATH", ~/.t3/bin/t3 (Windows: %USERPROFILE%\.t3\bin\t3.cmd), or the newest t3 under ~/.t3/runtime/versions/.
+      Reply with only the "Pairing with ..." line, the "Token:" and "Expires:" lines, and the full JSON from command 2."
+   - If delegating fails or your access there is read-only, skip that computer and name it in your reply.
+   - Link: <its https:// origin from step 1>/pair#token=<token>. Never use the address in a remote "Pairing URL:" line. It is usually a LAN or loopback address that other computers can't reach.
+
+4. Each remaining SSH-only computer:
+   - Run PAIR there with `ssh -T -o BatchMode=yes -o ConnectTimeout=5 <host> ...`. Non-interactive SSH has a minimal PATH, so also check ~/.t3/bin/t3 and ~/.t3/runtime/versions/ (Windows: %USERPROFILE%\.t3\bin\t3.cmd). If T3 Code isn't installed or isn't running there, skip it.
+   - Read its port and token, then open an auto-closing 15-minute loopback tunnel on a free local port:
+     - macOS/Linux: ssh -f -T -S none -o BatchMode=yes -o ConnectTimeout=5 -o ExitOnForwardFailure=yes -o RemoteCommand=none -L 127.0.0.1:<free port>:127.0.0.1:<its port> <host> sleep 900 </dev/null >/dev/null 2>&1
+     - Windows (PowerShell): Start-Process -WindowStyle Hidden ssh -ArgumentList '-T','-S','none','-o','BatchMode=yes','-o','ConnectTimeout=5','-o','ExitOnForwardFailure=yes','-o','RemoteCommand=none','-L','127.0.0.1:<free port>:127.0.0.1:<its port>','<host>','sleep 900'
+     - If the remote computer runs Windows, replace `sleep 900` with `powershell -Command "Start-Sleep 900"`.
+   - Link: http://127.0.0.1:<free port>/pair#token=<token>.
+
+5. This computer's link. `t3 environment list` never shows this computer's own address, so look for it in the lists the other computers returned in step 3. Find the entry whose label exactly matches this computer's label from step 2, with status "reachable" and an https:// url.
+   - Exactly one match: link is <that https:// origin>/pair#token=<token>.
+   - No match, or more than one: link is http://127.0.0.1:<port>/pair#token=<token>.
+
+6. Build one address after every helper has replied. Percent-encode each link with a script (node, python3, or PowerShell [uri]::EscapeDataString), one pair= per computer:
+   {site}/#pair=<encoded link>&pair=<encoded link>
+   Always quote it in shell commands so `&` isn't split.
+
+7. Open it exactly once, right away, unless the exception below applies.
+   - Use my default browser on this computer, never Safari (it blocks local links).
+   - macOS: read the default https handler (`defaults read com.apple.LaunchServices/com.apple.launchservices.secure LSHandlers`). If it names a non-Safari browser, run `open '<address>'`. Otherwise use a running non-Safari browser (Chrome, Arc, Brave, Dia, Edge, Firefox, Vivaldi) with `open -a "<App>" '<address>'`, or `open -a "Google Chrome" '<address>'` if installed.
+   - Windows: `Start-Process '<address>'`. Linux: `xdg-open '<address>'` (WSL: `wslview '<address>'` or `cmd.exe /c start "" "<address>"`).
+   - Exception: if every link is https:// and I may be chatting with you from a different computer than the one you run on (for example, T3 Code is open on another device and this thread runs on a remote or linked computer), don't open it. Give me the address to open myself, so the codes aren't used up on a screen I'm not looking at.
+
+8. Reply with:
+   - the address
+   - whether you already opened it. If yes, add: "Don't open this address again. If it failed, ask me for a fresh one."
+   - where it works: "on any of your computers" if every link is https://, otherwise "only in a browser on <this computer's label>"
+   - the computers it includes, and any you skipped and why.
