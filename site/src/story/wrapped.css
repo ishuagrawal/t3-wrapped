@@ -198,7 +198,8 @@
 [data-wrapped-display] {
   font-family: var(--font-sans);
   font-weight: 700;
-  letter-spacing: -0.05em;
+  --w-tracking: -0.05em;
+  letter-spacing: var(--w-tracking);
   line-height: 0.92;
   font-feature-settings: "tnum" 1;
 }
@@ -454,6 +455,9 @@
 [data-wrapped-digit] {
   position: relative;
   overflow: hidden;
+  /* Keep tight spacing outside the reel so it can't narrow the clip through the digit. */
+  letter-spacing: normal;
+  margin-inline-end: var(--w-tracking);
 }
 
 [data-wrapped-digit-size] {
