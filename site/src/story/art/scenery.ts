@@ -50,12 +50,21 @@ interface Shot {
    * A second nebula arm sweeping in from the left edge (`v` there, rising `rise` per stage width)
    * so the words don't sit in empty sky; it clears only `around` the words, not the whole zone.
    */
-  readonly arm?: { readonly v: number; readonly rise: number; readonly around: Ellipse };
+  readonly arm?: {
+    readonly v: number;
+    readonly rise: number;
+    readonly around: Ellipse;
+    /** The most of its dots it lights; below the core ink's, so it never outshines the picture. */
+    readonly most?: number;
+  };
   /** How strongly the dimmer behind the words covers the sky, in percent; 64 by default. */
   readonly scrim?: number;
   /** Replaces the layout's clearing behind the words. */
   readonly words?: Ellipse;
 }
+
+/** Where words with a few rows of pills go. */
+const TALL_WORDS: Ellipse = [0.2, 0.5, 0.3, 0.4];
 
 const SHOTS: Record<SceneId, Shot> = {
   intro: {
@@ -118,6 +127,7 @@ const SHOTS: Record<SceneId, Shot> = {
     rise: 0.5,
     seed: 61,
     picture: 0.45,
+    words: TALL_WORDS,
     sets: [],
     dust: [],
   },
@@ -127,6 +137,7 @@ const SHOTS: Record<SceneId, Shot> = {
     rise: 0.5,
     seed: 97,
     picture: 0.45,
+    words: TALL_WORDS,
     sets: [],
     dust: [lane([0.58, -0.08], [1.12, 0.3], 0.08)],
   },
@@ -146,6 +157,7 @@ const SHOTS: Record<SceneId, Shot> = {
     rise: 0.45,
     seed: 113,
     picture: 0.35,
+    words: TALL_WORDS,
     sets: [],
     dust: [],
   },
@@ -167,7 +179,6 @@ const SHOTS: Record<SceneId, Shot> = {
     sets: [world(0.2, 2.32, 1.5, "ocean", { backlit: true })],
     dust: [],
     focus: { u: 0.71, v: 0.45, r: 0.34 },
-    arm: { v: 0.47, rise: 0.3, around: [0.2, 0.52, 0.3, 0.26] },
     scrim: 45,
   },
 };
@@ -188,6 +199,9 @@ const skyFollowsWalkthrough = (scene: SceneId) => scene === "intro";
 
 const shotFor = (scene: SceneId, walkthrough: boolean) =>
   walkthrough && skyFollowsWalkthrough(scene) ? WALKTHROUGH_INTRO : SHOTS[scene];
+
+/** Nebula over the words, as the sky's own passes under them, so they stand in a break in it. */
+const SKY_ARM = { v: 0.1, rise: 0.1, most: 0.4 } as const;
 
 export const sceneLayout = (scene: SceneId) => SHOTS[scene].layout;
 export const sceneScrim = (scene: SceneId, walkthrough = false) =>
@@ -217,11 +231,10 @@ type Ellipse = readonly [u: number, v: number, ru: number, rv: number];
 
 /**
  * Where a slide's words can go: the sky there drops to a whisper, so no dot competes with a letter.
- * Beside the picture that's the whole left half below the top fifth, down to where the last pills
- * end; stacked over it, the top half.
+ * Beside the picture that's the middle of the left half; stacked over it, the top half.
  */
 const WORDS: Record<Layout, Ellipse> = {
-  split: [0.2, 0.6, 0.32, 0.56],
+  split: [0.2, 0.5, 0.3, 0.32],
   stack: [0.3, 0.26, 0.34, 0.24],
   center: [0.5, 0.3, 0.33, 0.16],
 };
@@ -278,11 +291,16 @@ export function renderBackdropPixels(
   const invSh = 1 / sh;
   const shot = shotFor(scene, walkthrough);
   const inks = packedPalette(tone);
-  const wordsBox = size.width < STACKED_BELOW ? STACKED_WORDS : (shot.words ?? WORDS[shot.layout]);
+  const stacked = size.width < STACKED_BELOW;
+  const wordsBox = stacked ? STACKED_WORDS : (shot.words ?? WORDS[shot.layout]);
   const pictureBox = PICTURE[shot.layout];
   const hasDust = shot.dust.length > 0;
   const focus = shot.focus;
-  const arm = shot.arm;
+  const arm =
+    shot.arm ??
+    (stacked || shot.layout !== "split" || scene === "intro"
+      ? undefined
+      : { ...SKY_ARM, around: wordsBox });
   const aspect = sw / sh;
 
   const step = 4;
@@ -356,8 +374,8 @@ export function renderBackdropPixels(
         const along = (v - (arm.v + arm.rise * u)) / 0.26;
         const reach = Math.exp(-(along * along)) * (1 - smooth(0.45, 0.65, u));
         const clear = 1 - 0.97 * zoneFast(u, v, arm.around);
-        // Capped below the core ink, so the arm stays a soft glow and never outshines the picture.
-        dens = Math.min(1, dens + Math.min(0.52, smooth(0.3, 0.8, cl) * reach * clear));
+        const glow = Math.min(arm.most ?? 0.52, smooth(0.3, 0.8, cl) * reach * clear);
+        dens = arm.most ? Math.max(dens, glow) : Math.min(1, dens + glow);
         veilGrid[idx] = Math.min(1, veilGrid[idx]! + 0.12 * reach * smooth(0.36, 0.78, hz));
       }
       if (dustGrid) {

@@ -62,7 +62,7 @@ export function ArchetypeScene({
       />
       <div
         data-wrapped-planet-in=""
-        className="relative isolate mx-auto aspect-square w-full max-w-[32rem]"
+        className="relative isolate mx-auto aspect-square w-full max-w-[32rem] lg:max-w-[min(32rem,100cqh-6rem)]"
       >
         <Dither
           src={personaGlow(inks)}
@@ -104,7 +104,7 @@ export function SummaryScene({ stats, year, labels: { badge, summary } }: SceneP
       />
       <div
         className="relative mx-auto w-full"
-        style={{ maxWidth: "min(30rem, calc((100dvh - 17rem) * 0.8))" }}
+        style={{ maxWidth: "min(30rem, calc((100dvh - 18.5rem) * 0.8))" }}
       >
         <Dither
           src={cardAura()}

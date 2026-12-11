@@ -1,6 +1,6 @@
-import { useGT } from "@t3-wrapped/text";
+import { T, useGT } from "@t3-wrapped/text";
 import type { UsageProviderKind } from "@t3tools/contracts";
-import { ArrowRightIcon, CpuIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronDownIcon, CpuIcon } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -101,14 +101,14 @@ export function SceneFrame({
 }
 
 /**
- * Headlines are one size on every slide. One a hair too wide may shrink this far, too little to
- * notice; whatever still doesn't fit is cut short, except a figure, which keeps every digit.
+ * Headlines are one size on every slide. One with a name too long for it shrinks this far before
+ * the name is cut short; a figure keeps every digit, however small.
  */
-const SMALLEST_HEADLINE = 0.92;
+const SMALLEST_HEADLINE = 0.8;
 
 /**
- * Fits a headline to its column: drops whole words off the end of a long name, then shrinks all
- * its lines together, a little.
+ * Fits a headline to its column: drops whole words off the end of a name too long even at its
+ * smallest, then shrinks all its lines together.
  */
 function fitHeadline(headline: HTMLElement | null) {
   if (!headline) return;
@@ -193,6 +193,22 @@ const watchPills = (pills: HTMLElement | null) =>
     pills!.tabIndex = scrollable ? 0 : -1;
   });
 
+/** Says there are more pills, and brings them up. */
+function MorePills() {
+  return (
+    <button
+      type="button"
+      data-wrapped-more-pills=""
+      onClick={({ currentTarget: { previousElementSibling: pills } }) =>
+        pills?.scrollBy({ top: pills.clientHeight / 2 })
+      }
+    >
+      <T>More</T>
+      <ChevronDownIcon aria-hidden="true" className="size-4" />
+    </button>
+  );
+}
+
 /**
  * A chapter's words, laid out alike on every slide: a headline of two lines, at most one line
  * under it, then its pills, which scroll within the room left to them.
@@ -248,6 +264,7 @@ export function SceneHeader({
             </div>
           </div>
         ) : null}
+        {pills || more ? <MorePills /> : null}
         {children}
       </div>
     </header>

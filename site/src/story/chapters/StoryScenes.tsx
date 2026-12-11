@@ -1,4 +1,4 @@
-import { T, useGT, Var } from "@t3-wrapped/text";
+import { Plural, T, useGT, Var } from "@t3-wrapped/text";
 import type { ReactNode } from "react";
 
 import type { SceneProps } from "../labels";
@@ -127,7 +127,10 @@ export function TokensScene({ stats, labels }: SceneProps) {
               <Var>
                 <Stat>{number.format(novels)}</Stat>
               </Var>{" "}
-              novels of writing.
+              <Plural n={novels} one="novel">
+                novels
+              </Plural>{" "}
+              of writing.
             </T>
           ) : null
         }

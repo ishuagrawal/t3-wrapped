@@ -1,4 +1,4 @@
-import { T, Var } from "@t3-wrapped/text";
+import { Plural, T, Var } from "@t3-wrapped/text";
 import { SmartphoneIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
@@ -846,7 +846,10 @@ export function PlacesScene({ stats, labels: { number } }: SceneProps) {
                     <Var>
                       <Stat>{number.format(phone)}</Stat>
                     </Var>{" "}
-                    threads from your phone
+                    <Plural n={phone} one="thread">
+                      threads
+                    </Plural>{" "}
+                    from your phone
                   </T>
                 </Chip>
               ) : null}

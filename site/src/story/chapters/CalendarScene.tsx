@@ -287,7 +287,7 @@ export function CalendarScene(props: SceneProps) {
       <div
         data-wrapped-in=""
         style={vars({ "--i": 3 })}
-        className="grid min-w-0 gap-3 max-lg:my-auto"
+        className="relative grid min-w-0 gap-3 max-lg:my-auto"
       >
         <ContributionGraph
           stats={stats}
@@ -296,7 +296,10 @@ export function CalendarScene(props: SceneProps) {
           focus={focus}
           onFocus={setFocus}
         />
-        <p aria-live="polite" className="flex min-h-8 justify-center text-sm">
+        <p
+          aria-live="polite"
+          className="flex min-h-8 justify-center text-sm lg:absolute lg:inset-x-0 lg:top-full"
+        >
           {focused ? (
             <span className="flex max-w-full items-baseline gap-3 rounded-full bg-(--w-bg) px-4 py-1.5 ring-1 ring-(--w-line) ring-inset">
               <span className="shrink-0 font-semibold">{day(focused.day)}</span>

@@ -80,7 +80,7 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
       h: 112,
       min: { w: 30, h: 30 },
       text: { name: "clamp(14px, 3cqw, 16px)", count: 26, growth: 47 },
-      className: "aspect-[160/112] max-sm:hidden",
+      className: "aspect-[160/112] max-sm:hidden lg:aspect-auto lg:h-[min(100cqh-8rem,44cqw)]",
     },
     {
       key: "tall",
@@ -105,7 +105,11 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
                 <Odometer value={number.format(stats.threads)} />
               </Var>
             </Line>
-            <Line i={1}>threads.</Line>
+            <Line i={1}>
+              <Plural n={stats.threads} one="thread.">
+                threads.
+              </Plural>
+            </Line>
           </T>
         }
         pills={
@@ -116,7 +120,9 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
                   <Var>
                     <Stat>{number.format(stats.subagents)}</Stat>
                   </Var>{" "}
-                  subagents
+                  <Plural n={stats.subagents} one="subagent">
+                    subagents
+                  </Plural>
                 </T>
               </Chip>
             ) : null}
@@ -125,7 +131,9 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
                 <Var>
                   <Stat>{compact.format(stats.items)}</Stat>
                 </Var>{" "}
-                steps
+                <Plural n={stats.items} one="step">
+                  steps
+                </Plural>
               </T>
             </Chip>
             <Chip i={7}>
@@ -133,7 +141,9 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
                 <Var>
                   <Stat>{number.format(stats.projects.length)}</Stat>
                 </Var>{" "}
-                projects
+                <Plural n={stats.projects.length} one="project">
+                  projects
+                </Plural>
               </T>
             </Chip>
           </>
@@ -219,7 +229,10 @@ const ORBIT_SPOTS = [
   { x: 50, y: 96 },
 ] as const;
 
-/** A model's name and amount, set under its body on the orbit. */
+/**
+ * A model's name and amount, set under its body on the orbit. Three stand abreast there at most, so
+ * none is wider than a third of it.
+ */
 function OrbitLabel({
   model,
   amount,
@@ -234,14 +247,14 @@ function OrbitLabel({
   return (
     <span
       className={cn(
-        "grid w-max justify-items-center rounded-xl bg-(--w-bg) px-3 py-1 text-center ring-1 ring-(--w-line) ring-inset",
+        "grid w-max justify-items-center rounded-xl bg-(--w-bg) px-2 py-1 text-center ring-1 @sm:px-3 ring-(--w-line) ring-inset",
         className,
       )}
     >
-      <span className="line-clamp-2 max-w-24 text-xs leading-tight font-semibold text-balance sm:max-w-44 sm:text-sm">
+      <span className="line-clamp-3 max-w-24 text-xs leading-tight font-semibold text-balance wrap-anywhere sm:max-w-[min(11rem,33cqw-1.5rem)] @sm:text-sm">
         {model}
       </span>
-      <span className="font-mono text-2xs whitespace-nowrap text-(--w-muted) sm:text-xs">
+      <span className="font-mono text-2xs whitespace-nowrap text-(--w-muted) @sm:text-xs">
         {byTokens ? (
           <T>
             <Var>
@@ -480,7 +493,9 @@ export function ModelsScene({ stats, labels: { percent, compact, number } }: Sce
                   <Var>
                     <Stat>{number.format(stats.modelCount)}</Stat>
                   </Var>{" "}
-                  models tried
+                  <Plural n={stats.modelCount} one="model tried">
+                    models tried
+                  </Plural>
                 </T>
               </Chip>
             </>
@@ -488,7 +503,7 @@ export function ModelsScene({ stats, labels: { percent, compact, number } }: Sce
         }
       />
       {top ? (
-        <div className="relative mx-auto aspect-square w-full max-w-[34rem]">
+        <div className="relative mx-auto aspect-square w-full max-w-[34rem] lg:max-w-[min(34rem,100cqh-6rem)] @container">
           <svg
             viewBox="0 0 100 100"
             aria-hidden="true"
@@ -1069,7 +1084,10 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
             <Var>
               <Stat>{number.format(sentBy.get(sender) ?? 0)}</Stat>
             </Var>{" "}
-            subagents to other models, more than any other model you used.
+            <Plural n={sentBy.get(sender) ?? 0} one="subagent">
+              subagents
+            </Plural>{" "}
+            to other models, more than any other model you used.
           </T>
         }
         pillsIn="column"
@@ -1094,7 +1112,9 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
                     <Var>
                       <Stat>{number.format(unshown)}</Stat>
                     </Var>{" "}
-                    more routes
+                    <Plural n={unshown} one="more route">
+                      more routes
+                    </Plural>
                   </T>
                 </Chip>
               ) : null}
@@ -1361,6 +1381,7 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
           >
             <Dither
               src={RECEIPT_PRINT()}
+              data-wrapped-receipt-print=""
               role="img"
               aria-hidden={false}
               aria-label="T3 Code"
