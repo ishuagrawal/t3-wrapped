@@ -33,7 +33,7 @@ const REEL = Array.from({ length: 20 }, (_, index) => index % 10);
 /** Digits roll into place like a counter; the plain value stays readable to screen readers. */
 export function Odometer({ value, className }: { value: string; className?: string }) {
   return (
-    <span className={cn("inline-block whitespace-nowrap", className)}>
+    <span data-wrapped-figure="" className={cn("inline-block whitespace-nowrap", className)}>
       <span className="sr-only">{value}</span>
       <span aria-hidden="true">
         {[...value].map((char, index) =>
@@ -87,7 +87,7 @@ export function SceneFrame({
         // Clipped, not hidden: that would make it a scroller, which pinned words can't stick past.
         "relative isolate z-[2] min-h-full w-full flex-1 overflow-clip px-6 py-9 sm:px-10 sm:py-10 lg:px-16 lg:py-12",
         (layout === "split" || layout === "cover") &&
-          "grid grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14",
+          "grid grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,11fr)_minmax(0,12fr)] lg:gap-14",
         // Stacked, the words start every slide from its top, and the picture has the rest.
         layout === "split" && "max-lg:grid-rows-[auto_1fr] lg:content-center",
         layout === "cover" && "content-center",
@@ -100,27 +100,41 @@ export function SceneFrame({
   );
 }
 
-/** A headline's words never shrink past this much of their size; what still doesn't fit is cut short. */
-const SMALLEST_HEADLINE = 0.6;
+/**
+ * Headlines are one size on every slide. One a hair too wide may shrink this far, too little to
+ * notice; whatever still doesn't fit is cut short, except a figure, which keeps every digit.
+ */
+const SMALLEST_HEADLINE = 0.92;
 
-/** Shrinks a headline, all lines together, until its longest fits across its column. */
+/**
+ * Fits a headline to its column: drops whole words off the end of a long name, then shrinks all
+ * its lines together, a little.
+ */
 function fitHeadline(headline: HTMLElement | null) {
   if (!headline) return;
+  const widthOf = (line: HTMLElement) => {
+    line.style.width = "max-content";
+    const { width } = line.getBoundingClientRect();
+    line.style.removeProperty("width");
+    return width;
+  };
   const fit = () => {
-    const lines = headline.querySelectorAll<HTMLElement>(
-      "[data-wrapped-line] > span, [data-wrapped-size]",
-    );
-    headline.style.setProperty("--w-fit", "1");
-    for (const line of lines) line.style.width = "max-content";
-    const widest = Math.max(...[...lines].map((line) => line.getBoundingClientRect().width));
-    for (const line of lines) line.style.removeProperty("width");
-    // A big figure keeps every digit, however small they get.
-    const smallest = headline.querySelector("[data-wrapped-size]") ? 0 : SMALLEST_HEADLINE;
+    const lines = [...headline.querySelectorAll<HTMLElement>("[data-wrapped-line] > span")];
     // A hair to spare, since glyphs round to their own widths at each size.
     const across = headline.clientWidth * 0.985;
-    // A headline of a single line may wrap onto a second, which words seldom fill.
-    const room = (lines.length === 1 ? across * 1.8 : across) / widest;
-    const fitted = Math.min(1, Math.max(smallest, room));
+    headline.style.setProperty("--w-fit", "1");
+    for (const line of lines) {
+      const words = [...line.querySelectorAll<HTMLElement>("[data-wrapped-word]")];
+      const cut = line.querySelector<HTMLElement>("[data-wrapped-cut]");
+      for (const word of words) word.hidden = false;
+      if (cut) cut.hidden = true;
+      while (cut && words.length > 1 && widthOf(line) * SMALLEST_HEADLINE > across) {
+        words.pop()!.hidden = true;
+        cut.hidden = false;
+      }
+    }
+    const smallest = headline.querySelector("[data-wrapped-figure]") ? 0 : SMALLEST_HEADLINE;
+    const fitted = Math.min(1, Math.max(smallest, across / Math.max(...lines.map(widthOf))));
     headline.style.setProperty("--w-fit", String(fitted));
   };
   let mounted = true;
@@ -133,6 +147,23 @@ function fitHeadline(headline: HTMLElement | null) {
     mounted = false;
     unobserve();
   };
+}
+
+/** A name in a headline. One too long for its line loses words from its end; see `fitHeadline`. */
+export function HeadlineName({ name }: { name: string }) {
+  return (
+    <span title={name}>
+      {(name.match(/[\s\-_/]*[^\s\-_/]+/gu) ?? [name]).map((word, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- words have no identity but their position
+        <span key={index} data-wrapped-word="">
+          {word}
+        </span>
+      ))}
+      <span data-wrapped-cut="" hidden>
+        …
+      </span>
+    </span>
+  );
 }
 
 /** Marks a scroller with where it has more to show, for CSS to fade. */
@@ -163,8 +194,8 @@ const watchPills = (pills: HTMLElement | null) =>
   });
 
 /**
- * A chapter's words, laid out alike on every slide: a headline, at most one line under it, then
- * its pills, which scroll within the room left to them.
+ * A chapter's words, laid out alike on every slide: a headline of two lines, at most one line
+ * under it, then its pills, which scroll within the room left to them.
  */
 export function SceneHeader({
   title,
@@ -172,7 +203,6 @@ export function SceneHeader({
   pills,
   pillsIn = "row",
   more,
-  size = "title",
   className,
   children,
 }: {
@@ -182,20 +212,13 @@ export function SceneHeader({
   pillsIn?: "row" | "column";
   /** Follows the pills, and scrolls with them. */
   more?: ReactNode;
-  size?: "title" | "hero";
   className?: string;
   children?: ReactNode;
 }) {
   const gt = useGT();
   return (
     <header data-wrapped-copy="" className={cn("min-w-0", className)}>
-      <h1
-        ref={fitHeadline}
-        id="wrapped-heading"
-        data-wrapped-display=""
-        data-wrapped-size={size}
-        className="text-balance"
-      >
+      <h1 ref={fitHeadline} id="wrapped-heading" data-wrapped-display="" data-wrapped-headline="">
         {title}
       </h1>
       <div data-wrapped-details="">
@@ -203,19 +226,13 @@ export function SceneHeader({
           <p
             data-wrapped-in=""
             style={vars({ "--i": 4 })}
-            className="mt-5 max-w-[52ch] shrink-0 text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg lg:text-xl"
+            className="max-w-[52ch] shrink-0 text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg lg:text-xl"
           >
             {sub}
           </p>
         ) : null}
         {pills || more ? (
-          <div
-            ref={watchPills}
-            data-wrapped-pills=""
-            role="group"
-            aria-label={gt`Details`}
-            className="mt-6"
-          >
+          <div ref={watchPills} data-wrapped-pills="" role="group" aria-label={gt`Details`}>
             <div>
               {pills ? (
                 <div
@@ -258,8 +275,8 @@ export function Chip({
       data-wrapped-pop=""
       style={vars({ "--i": i })}
       className={cn(
-        "inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap sm:text-base [&>svg]:size-4 [&>svg]:shrink-0",
-        tone === "panel" && "bg-(--w-panel) text-(--w-fg) ring-1 ring-(--w-line) ring-inset",
+        "inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-[0.8125rem] font-semibold whitespace-nowrap sm:text-base [&>svg]:size-4 [&>svg]:shrink-0",
+        tone === "panel" && "bg-(--w-solid) text-(--w-fg) ring-1 ring-(--w-line) ring-inset",
         tone === "accent" && "bg-(--w-accent) text-(--w-accent-ink) [--w-stat:currentColor]",
         tone === "ink" && "bg-(--w-fg) text-(--w-bg) [--w-stat:currentColor]",
         className,
@@ -499,7 +516,7 @@ export function ModelMark({
   );
 }
 
-/** A name and its number on a solid pill, so a label reads over the busiest part of the sky. */
+/** A name, and its number if it has one, on a solid pill, so a label reads over the busiest part of the sky. */
 export function StatPill({
   mark,
   name,
@@ -507,18 +524,18 @@ export function StatPill({
 }: {
   mark?: ReactNode;
   name: ReactNode;
-  value: ReactNode;
+  value?: ReactNode;
 }) {
   return (
     <span
       className={cn(
-        "flex items-center gap-1.5 rounded-full bg-(--w-bg)/85 py-1 pe-2.5 text-2xs font-semibold whitespace-nowrap shadow-lg ring-1 ring-white/15 ring-inset sm:gap-2 sm:pe-3 sm:text-sm",
+        "flex items-center gap-1.5 rounded-full bg-(--w-bg)/90 py-1 pe-2.5 text-xs font-semibold whitespace-nowrap shadow-lg ring-1 ring-white/15 ring-inset sm:gap-2 sm:pe-3 sm:text-sm",
         mark ? "ps-0.5 py-0.5" : "ps-3",
       )}
     >
       {mark}
-      <span className="max-w-32 truncate sm:max-w-44">{name}</span>
-      <Stat>{value}</Stat>
+      <span className="max-w-32 truncate max-[22rem]:max-w-20 sm:max-w-44">{name}</span>
+      {value === undefined ? null : <Stat>{value}</Stat>}
     </span>
   );
 }
@@ -582,7 +599,7 @@ export function CountUp({
     return () => cancelAnimationFrame(frame);
   }, [value, final, format, durationMs, delayMs]);
   return (
-    <span className="relative inline-block whitespace-nowrap tabular-nums">
+    <span data-wrapped-figure="" className="relative inline-block whitespace-nowrap">
       <span className="sr-only">{final}</span>
       <span aria-hidden="true" className="invisible">
         {final}

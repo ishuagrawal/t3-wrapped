@@ -880,6 +880,7 @@ export function PlacesScene({ stats, labels: { number } }: SceneProps) {
         <Dither
           src={planetArt(frame, cities, lightsOf)}
           data-wrapped-in=""
+          data-wrapped-under=""
           className="absolute inset-0"
           style={vars({ "--i": 1 })}
         />

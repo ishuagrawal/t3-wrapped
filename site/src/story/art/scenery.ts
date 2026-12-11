@@ -167,7 +167,7 @@ const SHOTS: Record<SceneId, Shot> = {
     sets: [world(0.2, 2.32, 1.5, "ocean", { backlit: true })],
     dust: [],
     focus: { u: 0.71, v: 0.45, r: 0.34 },
-    arm: { v: 0.47, rise: 0.3, around: [0.18, 0.51, 0.16, 0.17] },
+    arm: { v: 0.47, rise: 0.3, around: [0.2, 0.52, 0.3, 0.26] },
     scrim: 45,
   },
 };
@@ -215,15 +215,23 @@ function packedPalette(tone: Tone): PackedInks & { readonly faint: number } {
 
 type Ellipse = readonly [u: number, v: number, ru: number, rv: number];
 
+/**
+ * Where a slide's words can go: the sky there drops to a whisper, so no dot competes with a letter.
+ * Beside the picture that's the whole left half below the top fifth, down to where the last pills
+ * end; stacked over it, the top half.
+ */
 const WORDS: Record<Layout, Ellipse> = {
-  split: [0.21, 0.5, 0.25, 0.38],
-  stack: [0.3, 0.24, 0.32, 0.17],
+  split: [0.2, 0.6, 0.32, 0.56],
+  stack: [0.3, 0.26, 0.34, 0.24],
   center: [0.5, 0.3, 0.33, 0.16],
 };
+const STACKED_WORDS: Ellipse = [0.5, 0.2, 0.68, 0.4];
+/** Stages narrower than this, in CSS pixels, stack a slide's words over its picture. */
+const STACKED_BELOW = 928;
 
 const PICTURE: Record<Layout, Ellipse> = {
   split: [0.71, 0.5, 0.26, 0.38],
-  stack: [0.5, 0.66, 0.47, 0.25],
+  stack: [0.5, 0.66, 0.54, 0.3],
   center: [0.5, 0.58, 0.44, 0.17],
 };
 
@@ -270,7 +278,7 @@ export function renderBackdropPixels(
   const invSh = 1 / sh;
   const shot = shotFor(scene, walkthrough);
   const inks = packedPalette(tone);
-  const wordsBox = shot.words ?? WORDS[shot.layout];
+  const wordsBox = size.width < STACKED_BELOW ? STACKED_WORDS : (shot.words ?? WORDS[shot.layout]);
   const pictureBox = PICTURE[shot.layout];
   const hasDust = shot.dust.length > 0;
   const focus = shot.focus;
@@ -285,6 +293,7 @@ export function renderBackdropPixels(
   const veilGrid = new Float32Array(cells);
   const densGrid = new Float32Array(cells);
   const starThreshGrid = new Uint32Array(cells);
+  const faintStarGrid = new Uint32Array(cells);
   const quietGrid = new Float32Array(cells);
   const cloudGrid = hasDust ? new Float32Array(cells) : null;
   const hazeGrid = hasDust ? new Float32Array(cells) : null;
@@ -333,7 +342,10 @@ export function renderBackdropPixels(
       quietGrid[idx] = q;
       veilGrid[idx] =
         0.9 * smooth(0.36, 0.78, hz) * (0.25 + 0.75 * b) * (1 - 0.55 * wZone) * (1 - 0.35 * pZone);
-      let dens = smooth(0.36, 0.8, cl) * b * (1 - 0.97 * wZone) * (1 - pZone);
+      const cloud = smooth(0.36, 0.8, cl) * b * (1 - pZone);
+      let dens = cloud * (1 - 0.97 * wZone);
+      // The cloud carries on behind the words in the veil's faint ink, so they don't sit in a hole.
+      veilGrid[idx] = Math.min(1, veilGrid[idx]! + 0.7 * cloud * wZone);
       if (focus) {
         const reach = Math.hypot((u - focus.u) * aspect, v - focus.v) / focus.r;
         const dim = 1 - 0.7 * smooth(0.7, 2.2, reach);
@@ -358,6 +370,7 @@ export function renderBackdropPixels(
         hazeGrid![idx] = hz;
       }
       densGrid[idx] = dens;
+      faintStarGrid[idx] = Math.floor((0.995 + 0.0042 * wZone) * 4_294_967_296);
       const clear = 1 - (wZone > pZone ? wZone : pZone);
       // A full clearing is 2^32, which wraps to 0 in a Uint32Array and would fill it with stars.
       starThreshGrid[idx] = Math.min(
@@ -381,7 +394,6 @@ export function renderBackdropPixels(
   const cCore = inks.core;
   const cDeep = inks.deep;
   const cDusk = inks.dusk;
-  const faintStarThresh = 4_273_492_459; // Math.floor(0.995 * 2^32)
 
   // Single fused dither pass over both veil and bright, stepping 4px blocks horizontally.
   for (let y = 0; y < h; y += 1) {
@@ -409,6 +421,7 @@ export function renderBackdropPixels(
       const ddx = (dR - dL) * 0.25;
 
       const starThresh = starThreshGrid[i00]!;
+      const faintStarThresh = faintStarGrid[i00]!;
       const xEnd = x + 4 < w ? x + 4 : w;
 
       let dustActive = false;

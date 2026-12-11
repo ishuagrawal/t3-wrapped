@@ -62,7 +62,7 @@ const at = (value: number, of: number) => `${(value / of) * 100}%`;
  * on its right fit, and on wide ones too when a short stage draws it small; the flying one is shorter, as its jets and their labels fan out left and down.
  */
 const CONTAINER = {
-  pad: "pointer-events-none relative mx-auto -mb-9 aspect-square h-[36dvh] -translate-x-[24%] min-[22rem]:-translate-x-[16%] sm:-mb-10 lg:absolute lg:right-[max(0px,13rem-29.7cqh)] lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
+  pad: "pointer-events-none relative mx-auto -mb-9 aspect-square h-[36dvh] -translate-x-[30%] min-[22rem]:-translate-x-[16%] sm:-mb-10 lg:absolute lg:right-[max(0px,13rem-29.7cqh)] lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
   flight:
     "pointer-events-none relative mx-auto -mb-9 aspect-square h-[31dvh] translate-x-[5%] sm:-mb-10 lg:absolute lg:right-0 lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
 } as const;
@@ -448,10 +448,10 @@ export function RocketArt({
           <span
             key={amount}
             data-wrapped-in=""
-            data-wrapped-halo=""
-            className="absolute -translate-x-full -translate-y-1/2 pe-2 font-mono text-xs font-bold whitespace-nowrap text-(--w-fg)/85 lg:text-sm"
+            data-wrapped-caption=""
+            className="absolute -translate-x-full -translate-y-1/2"
             style={{
-              left: at(TOWER.left - 3, CANVAS.w),
+              left: at(TOWER.left - 6, CANVAS.w),
               top: at(base - amount * perUnit, CANVAS.h),
               ...vars({ "--i": 3 + index * 0.5 }),
             }}

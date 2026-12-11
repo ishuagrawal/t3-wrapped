@@ -10,6 +10,8 @@
   --w-line: color-mix(in oklab, var(--w-fg) 16%, transparent);
   --w-line-strong: color-mix(in oklab, var(--w-fg) 28%, transparent);
   --w-panel: color-mix(in oklab, var(--w-fg) 10%, transparent);
+  /* A panel the sky doesn't show through, for words that sit over it. */
+  --w-solid: color-mix(in oklab, var(--w-fg) 13%, var(--w-bg));
   --w-accent-soft: color-mix(in oklab, var(--w-accent) 22%, transparent);
   --w-glow: color-mix(in oklab, var(--w-accent) 30%, transparent);
   --wp-lime: #d2ff4d;
@@ -137,7 +139,7 @@
   z-index: 1;
   pointer-events: none;
   --w-scrim: color-mix(in oklab, var(--w-bg) var(--scrim, 64%), transparent);
-  background: radial-gradient(ellipse 44% 50% at 23% 50%, var(--w-scrim), transparent);
+  background: radial-gradient(ellipse 48% 62% at 22% 58%, var(--w-scrim) 35%, transparent);
 }
 
 [data-wrapped-scrim="stack"] {
@@ -155,7 +157,7 @@
 /* Narrow layouts stack the words over the picture, so the dimmer moves to the top. */
 @media (width < 64rem) {
   [data-wrapped-scrim] {
-    background: radial-gradient(ellipse 90% 40% at 40% 26%, var(--w-scrim), transparent);
+    background: radial-gradient(ellipse 100% 46% at 44% 24%, var(--w-scrim) 45%, transparent);
   }
 }
 
@@ -202,18 +204,57 @@
 }
 
 /*
- * Headlines shrink with a short stage, and all together by `--w-fit` when their longest line
- * wouldn't fit across its column (see `fitHeadline` in parts.tsx).
+ * The sizes words come in, alike on every slide:
+ *   headline  --w-headline        one size for all, two lines
+ *   sub       16px, 20px wide     the line under it
+ *   pill      13px, 16px wide     its details
+ *   label     12px, 14px wide     names on the picture, on a solid pill
+ *   caption   11px, 12px wide     the picture's small print, in mono
+ * Left out are pictures of other things (the receipt, the share card) and the project tiles, whose
+ * words grow with their counts.
  */
-[data-wrapped-size="mega"] {
-  font-size: calc(min(clamp(4.6rem, 12vw, 11.5rem), 26cqh) * var(--w-fit, 1));
+[data-wrapped-tone] {
+  --w-headline: clamp(2rem, 16cqh, clamp(2.25rem, 10.66vw, 4rem));
 }
-[data-wrapped-size="hero"] {
-  font-size: calc(clamp(2rem, 16cqh, clamp(3.2rem, 7vw, 7rem)) * var(--w-fit, 1));
+
+@media (width >= 64rem) {
+  [data-wrapped-tone] {
+    --w-headline: clamp(2rem, 16cqh, clamp(3.25rem, 5.2vw, 5.2rem));
+  }
 }
-[data-wrapped-size="title"] {
-  font-size: calc(clamp(2rem, 16cqh, clamp(2.6rem, 5.4vw, 5.4rem)) * var(--w-fit, 1));
+
+/*
+ * Its two lines are always as far apart. `--w-fit` is there for the odd one a hair too wide (see
+ * `fitHeadline` in parts.tsx).
+ */
+[data-wrapped-headline] {
+  --w-leading: 1.08em;
+  /* Keeps its last line's margin in, which would pull up whatever follows. */
+  display: flow-root;
+  font-size: calc(var(--w-headline) * var(--w-fit, 1));
+  line-height: var(--w-leading);
+  font-feature-settings: normal;
 }
+
+/* Dots near small print are covered by a soft patch of the sky's own color. */
+[data-wrapped-caption] {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: color-mix(in oklab, var(--w-fg) 82%, var(--w-bg));
+  border-radius: 0.25rem;
+  background-color: color-mix(in oklab, var(--w-patch, var(--w-bg)) 82%, transparent);
+  box-shadow: 0 0 5px 4px color-mix(in oklab, var(--w-patch, var(--w-bg)) 82%, transparent);
+}
+
+@media (width >= 40rem) {
+  [data-wrapped-caption] {
+    font-size: 0.75rem;
+  }
+}
+
 [data-wrapped-size="year"] {
   font-size: clamp(9rem, 30vw, 26rem);
 }
@@ -227,10 +268,6 @@
 
 [data-wrapped-line] > span {
   display: block;
-}
-
-/* Each line of a headline keeps to one line of the slide; a headline of a single line may wrap. */
-[data-wrapped-line]:not(:only-child) > span {
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -245,34 +282,51 @@
   container-type: inline-size;
 }
 
+[data-wrapped-details] {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+[data-wrapped-details]:not(:empty) {
+  padding-block-start: 1.25rem;
+}
+
 @media (width >= 64rem) {
   [data-wrapped-frame="split"] > [data-wrapped-copy] {
     position: sticky;
     top: 3rem;
     display: grid;
-    grid-template-rows: minmax(max-content, 1.25fr) minmax(5.5rem, 1fr);
+    grid-template-rows: minmax(max-content, 1.2fr) minmax(5.5rem, 1fr);
     grid-template-columns: minmax(0, 1fr);
     align-self: start;
     height: calc(100cqh - 6rem);
     min-height: 19rem;
   }
 
+  /* A headline may use the gap beside its column; nothing else in the picture's half starts there. */
   [data-wrapped-frame="split"] > [data-wrapped-copy] > h1 {
     align-self: end;
+    margin-inline-end: -3.5rem;
+  }
+
+  [data-wrapped-details] {
+    gap: 1.5rem;
+  }
+
+  [data-wrapped-details]:not(:empty) {
+    padding-block-start: 1.5rem;
   }
 
   [data-wrapped-frame="split"] [data-wrapped-details] {
-    display: flex;
     min-height: 0;
-    flex-direction: column;
   }
 
   /* Padded so a pill's bounce isn't clipped, and pulled back out so it still lines up. */
   [data-wrapped-frame="split"] [data-wrapped-pills] {
     min-height: 0;
     padding: 0.5rem;
-    margin-inline: -0.5rem;
-    margin-block-end: -0.5rem;
+    margin: -0.5rem;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -286,6 +340,13 @@
     [data-wrapped-frame="split"] > [data-wrapped-copy] {
       grid-template-rows: max-content minmax(5.5rem, 1fr);
     }
+  }
+}
+
+/* Stacked under the words, a picture that fills its slide fades in below them. */
+@media (width < 64rem) {
+  [data-wrapped-under] {
+    mask-image: linear-gradient(to bottom, transparent, #000 24%);
   }
 }
 
@@ -349,8 +410,8 @@
 [data-wrapped-digit],
 [data-wrapped-glyph] {
   display: inline-block;
-  height: 1em;
-  line-height: 1;
+  height: var(--w-leading, 1em);
+  line-height: var(--w-leading, 1);
   vertical-align: top;
 }
 
@@ -376,13 +437,13 @@
 
 [data-wrapped-digit] > span > span {
   display: block;
-  height: 1em;
+  height: var(--w-leading, 1em);
 }
 
 /* Square visuals shrink with short windows so a chapter never outgrows the stage. */
 [data-wrapped-fit] {
   width: 100%;
-  max-width: min(36rem, calc(100dvh - 21rem));
+  max-width: min(36rem, calc(100dvh - 23rem));
 }
 
 [data-wrapped-fit="dial"] {

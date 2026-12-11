@@ -27,8 +27,6 @@ export function ArchetypeScene({
   const gt = useGT();
   const { badge, percent } = labels;
   if (!stats.badge || !badge) return null;
-  const lines = titleLines(`${badge.name.replaceAll("-", "\u2011")}.`);
-  const longest = Math.max(10, ...lines.map((line) => line.length));
   const inks = { night: palette.bg, nebula: palette.bg2, accent: palette.accent, fg: palette.fg };
   const lead = stats.badges.find((entry) => entry.kind === stats.badge)!;
   // The Polyglot's proof is how many models each carried a real share of the work.
@@ -43,21 +41,13 @@ export function ArchetypeScene({
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
-          <span
-            className="block"
-            style={{
-              fontSize: `calc(min(7rem, 16cqh, 100cqi / ${(longest * 0.54).toFixed(2)}) * var(--w-fit, 1))`,
-            }}
-          >
+          <>
             <Line>{gt`You’re the`}</Line>
-            {lines.map((line, index) => (
-              <Line key={line} i={1 + index} className="text-(--w-accent)">
-                {line}
-              </Line>
-            ))}
-          </span>
+            <Line i={1} className="text-(--w-accent)">
+              {`${badge.name.replaceAll("-", "\u2011")}.`}
+            </Line>
+          </>
         }
         sub={badge.tagline.split(/(?<=[.!?])\s+/).map((sentence) => (
           <span key={sentence} className="block text-balance">
@@ -98,7 +88,6 @@ export function SummaryScene({ stats, year, labels: { badge, summary } }: SceneP
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           <T>
             <Line>That's a</Line>
@@ -228,21 +217,4 @@ export function SummaryScene({ stats, year, labels: { badge, summary } }: SceneP
       </div>
     </SceneFrame>
   );
-}
-
-/** Most names fit one line; longer ones split where the two lines come out most even. */
-function titleLines(title: string) {
-  const words = title.split(" ");
-  if (title.length <= 12 || words.length < 2) return [title];
-  let best = [title];
-  let widest = Infinity;
-  for (let cut = 1; cut < words.length; cut += 1) {
-    const pair = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
-    const width = Math.max(...pair.map((line) => line.length));
-    if (width < widest) {
-      widest = width;
-      best = pair;
-    }
-  }
-  return best;
 }

@@ -110,13 +110,12 @@ export function TokensScene({ stats, labels }: SceneProps) {
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           <>
-            <span data-wrapped-size="mega" className="block text-(--w-accent)">
+            <Line className="text-(--w-accent)">
               <Odometer value={total} />
-            </span>
-            <Line i={4}>
+            </Line>
+            <Line i={1}>
               <T>tokens.</T>
             </Line>
           </>

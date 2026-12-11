@@ -1,5 +1,5 @@
 import { Plural, T, useGT, Var } from "@t3-wrapped/text";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { cn } from "../../t3code/lib/utils";
 import type { SceneProps } from "../labels";
@@ -41,18 +41,12 @@ const SUNBALL = () =>
     { color: "#fff4b0", shadow: "#ff7a2f", field: sphere(60, 60, 58, -0.45, -0.7) },
   ]);
 
-/**
- * Circles for the hour labels, a little outside the ring so the longest bar has room. One runs
- * clockwise from the bottom so 6 PM, 12 AM and 6 AM read around the top; the other runs the
- * other way so 12 PM stays upright.
- */
-const LABEL_RING_TOP = "M0 212A212 212 0 1 1 0-212A212 212 0 1 1 0 212";
-const LABEL_RING_BOTTOM = "M0-212A212 212 0 1 0 0 212A212 212 0 1 0 0-212";
+/** Where the hour labels sit, on the dial's rim, as shares of its box. */
 const HOUR_LABELS = [
-  { value: 18, ring: "top", at: "25%" },
-  { value: 0, ring: "top", at: "50%" },
-  { value: 6, ring: "top", at: "75%" },
-  { value: 12, ring: "bottom", at: "50%" },
+  { value: 0, x: 50, y: 0 },
+  { value: 6, x: 100, y: 50 },
+  { value: 12, x: 50, y: 100 },
+  { value: 18, x: 0, y: 50 },
 ] as const;
 
 /** One hour's slice of the dial, from the globe's edge to the ring, so a thin bar is easy to hover. */
@@ -68,7 +62,6 @@ function Dial({
   onFocus: (hour: number | null) => void;
 }) {
   const gt = useGT();
-  const ringId = useId();
   const { hour, number } = labels;
   const max = Math.max(...stats.hours, 1);
   const barLength = (count: number) => 8 + (count / max) * 96;
@@ -104,10 +97,6 @@ function Dial({
         className="relative size-full overflow-visible"
         onPointerLeave={() => onFocus(null)}
       >
-        <defs>
-          <path id={`${ringId}top`} d={LABEL_RING_TOP} />
-          <path id={`${ringId}bottom`} d={LABEL_RING_BOTTOM} />
-        </defs>
         <circle r="200" fill="none" stroke="var(--w-line)" strokeDasharray="1 7" />
         {stats.hours.map((count, value) => {
           const length = barLength(count);
@@ -140,23 +129,19 @@ function Dial({
             </g>
           );
         })}
-        <g
-          className="fill-(--w-fg) stroke-(--w-bg) font-mono text-sm font-bold"
-          letterSpacing="0.35em"
-          strokeWidth={4}
-          paintOrder="stroke"
-          strokeLinejoin="round"
-          textAnchor="middle"
-        >
-          {HOUR_LABELS.map(({ value, ring, at }) => (
-            <text key={value} dominantBaseline="central">
-              <textPath href={`#${ringId}${ring}`} startOffset={at}>
-                {hour(value)}
-              </textPath>
-            </text>
-          ))}
-        </g>
       </svg>
+      {HOUR_LABELS.map(({ value, x, y }) => (
+        <span
+          key={value}
+          aria-hidden="true"
+          data-wrapped-in=""
+          data-wrapped-caption=""
+          className="absolute -translate-x-1/2 -translate-y-1/2"
+          style={{ left: `${x}%`, top: `${y}%`, ...vars({ "--i": 4 }) }}
+        >
+          {hour(value)}
+        </span>
+      ))}
       <div aria-live="polite" className="pointer-events-none absolute inset-0">
         {focus !== null && tip ? (
           <span className="absolute" style={tip}>
@@ -191,7 +176,6 @@ export function ClockScene({ stats, labels }: SceneProps) {
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           {
             morning: (
@@ -245,14 +229,12 @@ export function ClockScene({ stats, labels }: SceneProps) {
         <Dial stats={stats} labels={labels} focus={focus} onFocus={setFocus} />
         <p
           data-wrapped-in=""
-          data-wrapped-halo=""
           style={vars({ "--i": 6 })}
-          className={cn(
-            "mt-8 text-center font-mono text-xs text-(--w-muted)",
-            focus !== null && "invisible",
-          )}
+          className={cn("mt-7 text-center", focus !== null && "invisible")}
         >
-          <T>Threads started, by hour</T>
+          <span data-wrapped-caption="">
+            <T>Threads started, by hour</T>
+          </span>
         </p>
       </div>
     </SceneFrame>

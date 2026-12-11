@@ -435,7 +435,6 @@ export function ShippedScene({
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           merged > 0 ? (
             <T>
@@ -533,13 +532,13 @@ export function ShippedScene({
             <div
               data-wrapped-in=""
               style={vars({ "--i": 8 })}
-              className="mt-5 flex max-w-md items-center gap-3 rounded-2xl bg-(--w-panel) p-3 ring-1 ring-(--w-line) ring-inset"
+              className="mt-4 flex max-w-md items-center gap-3 rounded-2xl bg-(--w-solid) p-3 ring-1 ring-(--w-line) ring-inset"
             >
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-(--w-fg) text-(--w-bg)">
                 <GitMergeIcon className="size-5" />
               </span>
               <span className="min-w-0">
-                <span className="block font-mono text-xs font-semibold text-(--w-muted)">
+                <span className="block font-mono text-xs font-semibold text-(--w-muted) sm:text-sm">
                   <T>
                     Biggest merge ·{" "}
                     <Var>
@@ -550,7 +549,9 @@ export function ShippedScene({
                     </Var>
                   </T>
                 </span>
-                <Quote className="block truncate font-semibold">{shipped.biggest.title}</Quote>
+                <Quote className="block truncate text-[0.8125rem] font-semibold sm:text-base">
+                  {shipped.biggest.title}
+                </Quote>
               </span>
             </div>
           ) : null
@@ -566,6 +567,7 @@ export function ShippedScene({
         <Dither
           src={art}
           data-wrapped-in=""
+          data-wrapped-under=""
           className="absolute inset-0"
           style={vars({ "--i": 1 })}
         />
@@ -575,7 +577,8 @@ export function ShippedScene({
             <span
               key={index}
               data-wrapped-in=""
-              className="absolute -translate-x-1/2 -translate-y-1/2 font-mono text-2xs font-semibold text-(--w-muted) uppercase"
+              data-wrapped-caption=""
+              className="absolute -translate-x-1/2 -translate-y-1/2 uppercase"
               style={{ left: pct(point.x, W), top: pct(point.y, H), ...vars({ "--i": 3 }) }}
             >
               {month(index)}

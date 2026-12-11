@@ -10,6 +10,7 @@ import {
   Chip,
   Dither,
   FromTo,
+  HeadlineName,
   Line,
   harnessOf,
   ModelMark,
@@ -97,7 +98,6 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           <T>
             <Line className="text-(--w-accent)">
@@ -241,7 +241,7 @@ function OrbitLabel({
       <span className="line-clamp-2 max-w-24 text-xs leading-tight font-semibold text-balance sm:max-w-44 sm:text-sm">
         {model}
       </span>
-      <span className="font-mono text-2xs whitespace-nowrap text-(--w-muted)">
+      <span className="font-mono text-2xs whitespace-nowrap text-(--w-muted) sm:text-xs">
         {byTokens ? (
           <T>
             <Var>
@@ -448,7 +448,9 @@ export function ModelsScene({ stats, labels: { percent, compact, number } }: Sce
             <T>
               <Line>Top model</Line>
               <Line i={1} className="text-(--w-accent)" title={top.model}>
-                <Var>{top.model}</Var>
+                <Var>
+                  <HeadlineName name={top.model} />
+                </Var>
               </Line>
             </T>
           ) : null
@@ -938,23 +940,14 @@ function RouteChip({
   harness: (model: string) => UsageProviderKind | undefined;
 }) {
   return (
-    <Chip
-      i={i}
-      trail={
-        <span className="text-xs sm:text-sm">
-          <Stat>{number.format(count)}</Stat>
-        </span>
-      }
-    >
-      <span className="text-xs sm:text-sm">
-        <FromTo
-          from={from}
-          fromMark={<ModelMark model={from} provider={harness(from)} className="size-4 shrink-0" />}
-          joiner={<T>sent subagents to</T>}
-          to={to}
-          toMark={<ModelMark model={to} provider={harness(to)} className="size-4 shrink-0" />}
-        />
-      </span>
+    <Chip i={i} trail={<Stat>{number.format(count)}</Stat>}>
+      <FromTo
+        from={from}
+        fromMark={<ModelMark model={from} provider={harness(from)} className="size-4 shrink-0" />}
+        joiner={<T>sent subagents to</T>}
+        to={to}
+        toMark={<ModelMark model={to} provider={harness(to)} className="size-4 shrink-0" />}
+      />
     </Chip>
   );
 }
@@ -968,6 +961,8 @@ function labelPlacement(flare: Flare) {
 /** The least room, in CSS pixels, kept between two labels, and from a label to the stage's edge. */
 const LABEL_GAP = 4;
 const LABEL_INSET = 10;
+/** The room between the words and the picture where they stack, which labels may lift into. */
+const STACK_GAP = 40;
 
 /**
  * Keeps the labels inside the picture and off each other, so neighbours on a narrow screen stay
@@ -980,7 +975,10 @@ function spreadCrowdedLabels(art: HTMLElement, flares: readonly Flare[]) {
   const scaleX = art.clientWidth / ART;
   const scaleY = art.clientHeight / ART;
   // Stacked under the words, the picture starts part way down the slide.
-  const highest = LABEL_INSET - art.offsetTop;
+  const stacked = art.offsetTop > 0;
+  const highest = stacked ? LABEL_INSET - STACK_GAP : LABEL_INSET;
+  // Beside the words, a label may slide out past the picture's near edge; stacked, that's the slide's.
+  const leftmost = stacked ? LABEL_INSET : -Infinity;
   const labels = nodes.map((node, index) => {
     const anchor = labelPlacement(flares[index]!);
     const x = anchor.x * scaleX;
@@ -1010,7 +1008,7 @@ function spreadCrowdedLabels(art: HTMLElement, flares: readonly Flare[]) {
       if (apart) continue;
       const lifted = other.top - LABEL_GAP;
       if (lifted - height >= highest) bottom = lifted;
-      else left = other.left - LABEL_GAP - width;
+      else left = Math.max(leftmost, other.left - LABEL_GAP - width);
     }
     taken.push({ left, right: left + width, top: bottom - height, bottom });
     label.node.style.setProperty("--lift", `${label.bottom - bottom}px`);
@@ -1058,7 +1056,9 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
         title={
           <T>
             <Line className="text-(--w-accent)" title={sender}>
-              <Var>{sender}</Var>
+              <Var>
+                <HeadlineName name={sender} />
+              </Var>
             </Line>
             <Line i={1}>called in backup.</Line>
           </T>
@@ -1088,11 +1088,7 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
                 />
               ))}
               {unshown > 0 ? (
-                <span
-                  data-wrapped-in=""
-                  style={vars({ "--i": 9 })}
-                  className="text-sm text-(--w-muted)"
-                >
+                <Chip i={9}>
                   <T>
                     +
                     <Var>
@@ -1100,7 +1096,7 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
                     </Var>{" "}
                     more routes
                   </T>
-                </span>
+                </Chip>
               ) : null}
             </>
           ) : null
@@ -1114,11 +1110,12 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
       <div
         ref={spreadLabels}
         aria-hidden="true"
-        className="pointer-events-none absolute right-0 bottom-0 -z-10 aspect-square w-full max-w-[30rem] lg:h-full lg:w-auto lg:max-w-none"
+        className="pointer-events-none absolute right-0 bottom-0 -z-10 aspect-square w-full max-w-[30rem] lg:h-[min(100%,56cqw)] lg:w-auto lg:max-w-none"
       >
         <Dither
           src={flareArt(sender, flares, tintOf)}
           data-wrapped-in=""
+          data-wrapped-under=""
           className="absolute inset-0"
           style={vars({ "--i": 1 })}
         />
@@ -1132,11 +1129,8 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
           }}
         >
           <MarkBadge model={sender} provider={harness(sender)} />
-          <span
-            className="absolute top-[150%] left-1/2 max-w-[340%] -translate-x-1/2 truncate text-sm font-bold"
-            style={{ color: mix(tintOf(sender), "#2a0610", 0.7) }}
-          >
-            {sender}
+          <span className="absolute top-[118%] left-1/2 -translate-x-1/2 max-sm:[&_span]:max-w-24">
+            <StatPill name={sender} />
           </span>
         </span>
         {flares.map((flare, index) => {
@@ -1344,13 +1338,12 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
   return (
     <SceneFrame>
       <SceneHeader
-        size="hero"
         title={
           <>
-            <span data-wrapped-size="mega" className="block text-(--w-accent)">
+            <Line className="text-(--w-accent)">
               <CountUp value={stats.costUsd} format={(value) => usd.format(value)} />
-            </span>
-            <Line i={4}>
+            </Line>
+            <Line i={1}>
               <T>in tokens.</T>
             </Line>
           </>
@@ -1378,7 +1371,7 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
                 Year in review · <Var>{year}</Var>
               </T>
             </p>
-            <p className="mt-1 text-center text-3xs tracking-widest opacity-60">
+            <p className="mt-1 text-center text-2xs tracking-widest opacity-60">
               <T>
                 <Plural
                   n={stats.sessions}
@@ -1418,7 +1411,7 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
               />
             ) : null}
             <div className="my-4 border-t border-dashed border-current/40" />
-            <p className="text-center text-3xs tracking-widest opacity-60">
+            <p className="text-center text-2xs tracking-widest opacity-60">
               <T>Thank you for building</T>
             </p>
           </div>

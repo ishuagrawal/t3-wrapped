@@ -1,4 +1,4 @@
-import { T, useGT, Var } from "@t3-wrapped/text";
+import { Plural, T, useGT, Var } from "@t3-wrapped/text";
 import { FlagIcon, FlameIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -9,20 +9,12 @@ import type { WrappedStats } from "../stats/stats";
 
 type Day = WrappedStats["days"][number];
 
-/** Grid geometry in viewBox units: square pitch, square size, and the rows above and below. */
+/** Grid geometry in viewBox units: square pitch, square size, and the streak's bracket below. */
 const STEP = 22;
 const SIZE = 18;
-const MONTHS_Y = 12;
-const GRID_TOP = MONTHS_Y + 8;
-const BRACKET_Y = GRID_TOP + 7 * STEP + 4;
-/** Baseline of the row under the grid: the streak's label and the key share it. */
-const FOOT_Y = BRACKET_Y + 20;
-/** Mono labels at this size run about 6.7 units a character. */
-const CHAR = 6.7;
-/** The key: a word, five swatches, a word, with even gaps between the three. */
-const SWATCH = 11;
-const SWATCH_PITCH = 14;
-const KEY_GAP = 8;
+const GRID_H = 7 * STEP - (STEP - SIZE);
+const BRACKET_Y = GRID_H + 8;
+const GRAPH_H = BRACKET_Y + 6;
 /** Past this many weeks, narrow screens stack the year as two halves. */
 const SPLIT_WEEKS = 30;
 
@@ -31,6 +23,8 @@ const SPLIT_WEEKS = 30;
  * on the chapter's night sky; empty days are solid so the sky never shows through as a level.
  */
 const SHADES = ["#13245d", "#0f4f7a", "#1b86b5", "#3cc3dc", "#9ff8ff"];
+
+const pct = (value: number, of: number) => `${((value / of) * 100).toFixed(3)}%`;
 
 const monthOf = (day: string) => Number(day.slice(5, 7)) - 1;
 /** Monday-first weekday of a day key. */
@@ -101,10 +95,7 @@ function ContributionGraph({
     streakStart && streakEnd
       ? gt`${{ from: day(streakStart, "short") }} – ${{ to: day(streakEnd, "short") }}`
       : null;
-  const less = gt`Less`;
-  const more = gt`More`;
-  const swatchesWidth = SHADES.length * SWATCH_PITCH - (SWATCH_PITCH - SWATCH);
-  const keyWidth = (less.length + more.length) * CHAR + swatchesWidth + KEY_GAP * 2;
+  // The words around the grid are HTML, so they keep to the page's text sizes however big it draws.
   const graph = (from: number, to: number, className?: string, withKey = true) => {
     const x = (col: number) => (col - from) * STEP;
     const w = (to - from) * STEP - (STEP - SIZE);
@@ -112,111 +103,104 @@ function ContributionGraph({
     const streakCols = shown.filter((cell) => cell.streak).map((cell) => cell.col);
     const streakFrom = streakCols.length > 0 ? x(Math.min(...streakCols)) : 0;
     const streakTo = streakCols.length > 0 ? x(Math.max(...streakCols)) + SIZE : 0;
-    const streakWidth = streakDates ? (streakTitle.length + streakDates.length) * CHAR + 10 : 0;
-    const streakMid = Math.min(
-      Math.max((streakFrom + streakTo) / 2, streakWidth / 2),
-      w - streakWidth / 2,
-    );
-    const streakLeft = streakMid - streakWidth / 2;
-    const streakRight = streakMid + streakWidth / 2;
+    const streakMid = (streakFrom + streakTo) / 2 / w;
     const hasStreak = streakCols.length > 0 && streakDates !== null;
-    // The key sits bottom-left under the grid's first weeks, beside the streak's label; it moves
-    // right when the streak opens the year, and drops a line only when neither side has room.
-    const keyFits = (left: number) =>
-      !hasStreak || left + keyWidth + 24 <= streakLeft || left >= streakRight + 24;
-    const key = keyFits(0)
-      ? { x: 0, y: FOOT_Y }
-      : keyFits(w - keyWidth)
-        ? { x: w - keyWidth, y: FOOT_Y }
-        : { x: 0, y: FOOT_Y + 20 };
-    const h = (withKey ? key.y : FOOT_Y) + 8;
     return (
-      <svg
-        viewBox={`0 0 ${w} ${h}`}
-        aria-hidden="true"
-        onPointerLeave={() => onFocus(null)}
-        className={cn("mx-auto block h-auto w-full overflow-visible", className)}
+      <div
+        className={cn("mx-auto w-full", className)}
         // Short years grow until the graph's height, not its width, runs out of stage.
-        style={{ maxWidth: `calc(44dvh * ${(w / h).toFixed(3)})` }}
+        style={{ maxWidth: `calc(34dvh * ${(w / GRAPH_H).toFixed(3)})` }}
       >
-        {months
-          .filter((m) => Math.min(m.to, to - 1) - Math.max(m.from, from) >= 1)
-          .map((m) => (
-            <text
-              key={m.index}
-              x={x(Math.max(m.from, from))}
-              y={MONTHS_Y}
-              letterSpacing="0.08em"
-              className="fill-(--w-muted) font-mono text-2xs font-semibold uppercase"
-            >
-              {month(m.index)}
-            </text>
-          ))}
-        {[0, 2, 4].map((row) => (
-          <text
-            key={row}
-            x={-10}
-            y={GRID_TOP + row * STEP + SIZE - 4}
-            textAnchor="end"
-            className="fill-(--w-muted) font-mono text-2xs"
+        <div aria-hidden="true" className="relative h-6">
+          {months
+            .filter((m) => Math.min(m.to, to - 1) - Math.max(m.from, from) >= 1)
+            .map((m) => (
+              <span
+                key={m.index}
+                data-wrapped-caption=""
+                className="absolute bottom-1.5 uppercase"
+                style={{ left: pct(x(Math.max(m.from, from)), w) }}
+              >
+                {month(m.index)}
+              </span>
+            ))}
+        </div>
+        <div className="relative">
+          <svg
+            viewBox={`0 0 ${w} ${GRAPH_H}`}
+            aria-hidden="true"
+            onPointerLeave={() => onFocus(null)}
+            className="block h-auto w-full overflow-visible"
           >
-            {weekdayName(row, "short")}
-          </text>
-        ))}
-        {shown.map((cell) => (
-          <rect
-            key={cell.entry.day}
-            x={x(cell.col)}
-            y={GRID_TOP + cell.row * STEP}
-            width={SIZE}
-            height={SIZE}
-            rx={4}
-            onPointerEnter={() => onFocus(cell.entry.day)}
-            stroke={cell.entry.day === focus ? "var(--w-fg)" : undefined}
-            strokeWidth={1.5}
-            style={{ fill: cell.peak ? "var(--wp-sun)" : SHADES[cell.level] }}
-          />
-        ))}
-        {hasStreak ? (
-          <g>
-            <path
-              d={`M${streakFrom} ${BRACKET_Y}v5H${streakTo}v-5`}
-              fill="none"
-              stroke="var(--w-fg)"
-              strokeWidth="1.5"
-            />
-            <text x={streakMid} y={FOOT_Y} textAnchor="middle" className="font-mono text-2xs">
-              <tspan className="fill-(--w-fg) font-semibold">{streakTitle}</tspan>
-              <tspan dx={10} className="fill-(--w-muted)">
-                {streakDates}
-              </tspan>
-            </text>
-          </g>
-        ) : null}
-        {withKey ? (
-          <g className="fill-(--w-muted) font-mono text-2xs">
-            <text x={key.x} y={key.y}>
-              {less}
-            </text>
-            {SHADES.map((fill, k) => (
+            {shown.map((cell) => (
               <rect
-                key={fill}
-                x={key.x + less.length * CHAR + KEY_GAP + k * SWATCH_PITCH}
-                y={key.y - SWATCH + 1}
-                width={SWATCH}
-                height={SWATCH}
-                rx={2.5}
-                // The empty swatch is close to the sky, so a faint edge keeps it visible.
-                stroke={k === 0 ? "var(--w-line)" : undefined}
-                style={{ fill }}
+                key={cell.entry.day}
+                x={x(cell.col)}
+                y={cell.row * STEP}
+                width={SIZE}
+                height={SIZE}
+                rx={4}
+                onPointerEnter={() => onFocus(cell.entry.day)}
+                stroke={cell.entry.day === focus ? "var(--w-fg)" : undefined}
+                strokeWidth={1.5}
+                style={{ fill: cell.peak ? "var(--wp-sun)" : SHADES[cell.level] }}
               />
             ))}
-            <text x={key.x + keyWidth} y={key.y} textAnchor="end">
-              {more}
-            </text>
-          </g>
+            {hasStreak ? (
+              <path
+                d={`M${streakFrom} ${BRACKET_Y}v5H${streakTo}v-5`}
+                fill="none"
+                stroke="var(--w-fg)"
+                strokeWidth="1.5"
+              />
+            ) : null}
+          </svg>
+          {[0, 2, 4].map((row) => (
+            <span
+              key={row}
+              aria-hidden="true"
+              data-wrapped-caption=""
+              className="absolute end-full me-1.5 -translate-y-1/2 max-sm:hidden"
+              style={{ top: pct(row * STEP + SIZE / 2, GRAPH_H) }}
+            >
+              {weekdayName(row, "short")}
+            </span>
+          ))}
+        </div>
+        {hasStreak ? (
+          // Centred under its bracket, or as near as the graph's ends allow.
+          <div aria-hidden="true" className="mt-1.5 flex">
+            <span style={{ flexGrow: streakMid }} />
+            <span data-wrapped-caption="" className="shrink-0">
+              <span className="text-(--w-fg)">{streakTitle}</span> {streakDates}
+            </span>
+            <span style={{ flexGrow: 1 - streakMid }} />
+          </div>
         ) : null}
-      </svg>
+        {withKey ? (
+          <div aria-hidden="true" className="mt-2.5 flex items-center gap-2">
+            <span data-wrapped-caption="">
+              <T>Less</T>
+            </span>
+            <span className="flex gap-0.5">
+              {SHADES.map((fill, level) => (
+                <span
+                  key={fill}
+                  className={cn(
+                    "size-2.5 rounded-xs",
+                    // The empty swatch is close to the sky, so a faint edge keeps it visible.
+                    level === 0 && "ring-1 ring-(--w-line) ring-inset",
+                  )}
+                  style={{ backgroundColor: fill }}
+                />
+              ))}
+            </span>
+            <span data-wrapped-caption="">
+              <T>More</T>
+            </span>
+          </div>
+        ) : null}
+      </div>
     );
   };
 
@@ -250,17 +234,29 @@ export function CalendarScene(props: SceneProps) {
   const focused = focus === null ? null : stats.days.find((entry) => entry.day === focus);
   const busiest = stats.busiestDay;
   return (
-    <SceneFrame layout="stack" className="gap-12 lg:gap-16">
+    <SceneFrame layout="stack">
       <SceneHeader
-        size="hero"
         title={
           <T>
             <Line>
-              <Var>
-                <span className="text-(--w-accent)">{number.format(stats.activeDays)}</span>
-              </Var>{" "}
-              days in the zone.
+              <Plural
+                n={stats.activeDays}
+                one={
+                  <>
+                    <Var>
+                      <span className="text-(--w-accent)">{number.format(stats.activeDays)}</span>
+                    </Var>{" "}
+                    day
+                  </>
+                }
+              >
+                <Var>
+                  <span className="text-(--w-accent)">{number.format(stats.activeDays)}</span>
+                </Var>{" "}
+                days
+              </Plural>
             </Line>
+            <Line i={1}>in the zone.</Line>
           </T>
         }
         pills={
