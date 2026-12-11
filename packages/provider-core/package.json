@@ -1,0 +1,12 @@
+{
+  "name": "@t3tools/provider-core",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./modelShortName": {
+      "types": "./src/modelShortName.ts",
+      "import": "./src/modelShortName.ts"
+    }
+  }
+}

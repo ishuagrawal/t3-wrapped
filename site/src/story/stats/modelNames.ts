@@ -1,4 +1,5 @@
 import type { ServerProvider } from "@t3tools/contracts";
+import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { formatModelSlugName } from "@t3tools/shared/model";
 
 /** What a provider says about its models: the parts of `ServerProvider` their names come from. */
@@ -10,6 +11,7 @@ export interface ModelList {
   readonly models: readonly {
     readonly slug: string;
     readonly name: string;
+    readonly shortName?: string;
     readonly aliases?: readonly string[];
   }[];
   /** Every choice its models' options offer, such as "high" or "1m". */
@@ -20,9 +22,12 @@ export function modelLists(providers: readonly ServerProvider[]): readonly Model
   return providers.map(({ instanceId, driver, models }) => ({
     instanceId,
     driver,
-    models: models.map(({ slug, name, aliases }) =>
-      aliases === undefined ? { slug, name } : { slug, name, aliases },
-    ),
+    models: models.map(({ slug, name, shortName, aliases }) => ({
+      slug,
+      name,
+      ...(shortName === undefined ? {} : { shortName }),
+      ...(aliases === undefined ? {} : { aliases }),
+    })),
     settings: [
       ...new Set(
         models.flatMap(({ capabilities }) =>
@@ -43,7 +48,11 @@ const lastPart = (id: string) => (/\s/.test(id) ? id : id.slice(id.lastIndexOf("
 /** "Fusion (Claude Opus 5.5 Medium + SWE-2 High)" is Fusion: what's in parentheses is its setup. */
 const withoutSetup = (name: string) => name.replace(/\s*\([^()]*\)\s*$/, "") || name;
 
-const displayName = (name: string) => withoutSetup(formatModelSlugName(lastPart(name)));
+/** Shortened as T3 Code's model picker does: "Claude Opus 5.5" on Claude is "Opus 5.5". */
+const displayName = (name: string, driver?: string, shortName?: string) => {
+  const full = withoutSetup(formatModelSlugName(lastPart(name)));
+  return resolveModelShortName({ name: full, shortName }, driver) ?? full;
+};
 
 /** The words of a name or ID, so different spellings of one model compare equal. */
 const wordsOf = (text: string) =>
@@ -67,8 +76,8 @@ function indexList(list: ModelList): IndexedList {
   const names = new Map<string, string>();
   const families = new Map<string, string>();
   const seen = new Set<string>();
-  for (const { slug, name, aliases } of list.models) {
-    const shown = displayName(name);
+  for (const { slug, name, shortName, aliases } of list.models) {
+    const shown = displayName(name, list.driver, shortName);
     // A name stands in for an ID too: some agents report a subagent's model by name.
     for (const id of [slug, ...(aliases ?? []), name]) if (!names.has(id)) names.set(id, shown);
     const words = wordsOf(shown);
@@ -132,7 +141,7 @@ export function modelNamer(lists: readonly ModelList[]): ModelNamer {
       listed(own, model) ??
       listed(indexed, model) ??
       family(own.length > 0 ? own : indexed, model) ??
-      displayName(model);
+      displayName(model, own[0]?.list.driver ?? provider);
     const words = wordsOf(name);
     const shown = spellings.get(words) ?? name;
     spellings.set(words, shown);

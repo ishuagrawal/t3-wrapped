@@ -51,14 +51,14 @@ const nameOf = modelNamer([CLAUDE, ANTIGRAVITY, DEVIN, FX, KIRO]);
 
 describe("modelNamer", () => {
   it.each([
-    ["the listed name", "gemini-4-neon", "antigravity", "Gemini 4 Neon"],
-    ["an ID listed as an alias", "claude-haiku-4-5-20251001", "claudeAgent", "Claude Haiku 4.5"],
+    ["the listed name", "gemini-4-neon", "antigravity", "4 Neon"],
+    ["an ID listed as an alias", "claude-haiku-4-5-20251001", "claudeAgent", "Haiku 4.5"],
     ["a name instead of an ID", "SWE-2.1 Medium", "devin", "SWE-2.1 Medium"],
     [
       "a listed name that is itself an ID",
       "gateway:anthropic/claude-sonnet-5.5",
       "fx",
-      "Claude Sonnet 5.5",
+      "Sonnet 5.5",
     ],
     [
       "a setup in parentheses",
@@ -66,15 +66,16 @@ describe("modelNamer", () => {
       "devin",
       "Fusion",
     ],
-    ["a reported setting on the end", "gemini-4-neon-xhigh", "antigravity", "Gemini 4 Neon"],
-    ["a reported setting in brackets", "claude-opus-5[1m]", "claudeAgent", "Claude Opus 5"],
+    ["a reported setting on the end", "gemini-4-neon-xhigh", "antigravity", "4 Neon"],
+    ["a reported setting in brackets", "claude-opus-5[1m]", "claudeAgent", "Opus 5"],
     [
       "a family member no longer listed",
       "fusion-claude-fable-5-1-low-sidekick-gpt-6-luna-high",
       "devin",
       "Fusion",
     ],
-    ["a newer version", "claude-opus-5-5", "claudeAgent", "Claude Opus 5.5"],
+    ["a newer version", "claude-opus-5-5", "claudeAgent", "Opus 5.5"],
+    ["a family kept when only a version is left", "gpt-5.5", "codex", "GPT-5.5"],
     ["a setting on a model nobody lists", "qwen3-max", "opencode", "qwen3-max"],
     ["a path in front", "openrouter/deepseek/deepseek-v4", "opencode", "deepseek-v4"],
     ["nothing known", "antigravity-model-1535", "antigravity", "antigravity-model-1535"],
@@ -95,7 +96,7 @@ describe("modelNamer", () => {
         { slug: "b", name: "Claude Opus 5 (high)" },
       ]),
     ]);
-    expect(tiers("claude-opus-5-5", "acp")).toBe("Claude Opus 5.5");
+    expect(tiers("claude-opus-5-5", "acp")).toBe("Opus 5.5");
   });
 
   it("spells one model one way, however each computer does", () => {
@@ -103,13 +104,13 @@ describe("modelNamer", () => {
       list("codex", [{ slug: "gpt-6.1-sol", name: "GPT-6.1 Sol" }]),
       list("devin", [{ slug: "gpt-6-1-sol", name: "GPT-6.1-Sol" }]),
     ]);
-    expect(codex("gpt-6-1-sol", "devin")).toBe("GPT-6.1 Sol");
+    expect(codex("gpt-6-1-sol", "devin")).toBe("6.1 Sol");
   });
 
   it("still reads well with no lists, as from a copy saved before they were kept", () => {
     const bare = modelNamer([]);
-    expect(bare("claude-opus-5-5")).toBe("Claude Opus 5.5");
-    expect(bare("gpt-6.1-sol")).toBe("GPT-6.1-Sol");
+    expect(bare("claude-opus-5-5")).toBe("Opus 5.5");
+    expect(bare("gpt-6.1-sol")).toBe("6.1 Sol");
   });
 });
 

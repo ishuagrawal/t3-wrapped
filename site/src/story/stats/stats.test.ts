@@ -36,8 +36,8 @@ describe("wrappedStats", () => {
       nameOf,
     );
     expect(stats.models).toEqual([
-      { provider: "claude", model: "Claude Opus 5.5", totalTokens: 15, costUsd: 3 },
-      { provider: "opencode", model: "Claude Opus 5.5", totalTokens: 1, costUsd: 4 },
+      { provider: "claude", model: "Opus 5.5", totalTokens: 15, costUsd: 3 },
+      { provider: "opencode", model: "Opus 5.5", totalTokens: 1, costUsd: 4 },
     ]);
     expect(stats.threadModels).toEqual([{ model: "Fusion", threads: 2 }]);
   });
@@ -56,7 +56,7 @@ describe("wrappedStats", () => {
       nameOf,
     );
     expect(stats.delegation.routes).toEqual([
-      { from: "Fusion", to: "GPT-6.1-Sol", count: 1, crossAgent: true },
+      { from: "Fusion", to: "6.1 Sol", count: 1, crossAgent: true },
     ]);
   });
 });
