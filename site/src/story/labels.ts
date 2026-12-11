@@ -97,17 +97,13 @@ function getFormatters(locale: string): LocaleFormatters {
   return created;
 }
 
-const MODEL_BRAND =
-  /^(?:claude|gpt|gemini|grok|muse|kimi|qwen|deepseek|glm|llama|mistral)(?=[\s\d-])[\s-]*/i;
+/** The share card shrinks its figures to fit; a name longer than this would shrink past reading. */
+const CARD_NAME = 24;
 
-/**
- * A model's name without its brand, which its mark already shows: "Opus 5.5", "6.1-Sol". A name
- * that would be left as a bare number keeps its brand.
- */
-export function shortModelName(model: string) {
-  const rest = model.replace(MODEL_BRAND, "");
-  return /\p{L}/u.test(rest) ? rest : model;
-}
+const cardName = (name: string) => {
+  const letters = [...name];
+  return letters.length > CARD_NAME ? `${letters.slice(0, CARD_NAME - 1).join("")}…` : name;
+};
 
 /** Words a recent moment, given as ISO text, like "Dec 9, 6:12 PM". */
 export function useMomentLabel() {
@@ -203,7 +199,7 @@ export function useWrappedLabels(stats: WrappedStats, year: number) {
     { label: gt`Active days`, value: number.format(stats.activeDays), shown: stats.activeDays > 0 },
     {
       label: gt`Top model`,
-      value: shortModelName(stats.models[0]?.model ?? stats.threadModels[0]?.model ?? ""),
+      value: cardName(stats.models[0]?.model ?? stats.threadModels[0]?.model ?? ""),
       shown: stats.models.length > 0 || stats.threadModels.length > 0,
     },
     { label: gt`Threads`, value: number.format(stats.threads), shown: stats.threads > 0 },

@@ -220,26 +220,27 @@ export function ClockScene({ stats, labels }: SceneProps) {
             ),
           }[stats.topDaypart]
         }
-      >
-        <div className="mt-7 flex flex-wrap gap-2">
-          <Chip i={5} tone="accent">
-            <T>
-              Peak ·{" "}
-              <Var>
-                <Stat>{hour(peak)}</Stat>
-              </Var>
-            </T>
-          </Chip>
-          <Chip i={6}>
-            <T>
-              <Var>
-                <Stat>{percent.format(stats.nightShare)}</Stat>
-              </Var>{" "}
-              after dark
-            </T>
-          </Chip>
-        </div>
-      </SceneHeader>
+        pills={
+          <>
+            <Chip i={5} tone="accent">
+              <T>
+                Peak ·{" "}
+                <Var>
+                  <Stat>{hour(peak)}</Stat>
+                </Var>
+              </T>
+            </Chip>
+            <Chip i={6}>
+              <T>
+                <Var>
+                  <Stat>{percent.format(stats.nightShare)}</Stat>
+                </Var>{" "}
+                after dark
+              </T>
+            </Chip>
+          </>
+        }
+      />
       <div data-wrapped-fit="" className="mx-auto">
         <Dial stats={stats} labels={labels} focus={focus} onFocus={setFocus} />
         <p

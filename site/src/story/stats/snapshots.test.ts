@@ -128,6 +128,7 @@ describe("withSnapshots", () => {
     usage: [offline(LAPTOP).usage, usage(DESKTOP)],
     history: [offline(LAPTOP).history, history(DESKTOP, { threads: [thread("live")] })],
     projects: [project(LAPTOP, "stale shell"), project(DESKTOP, "live")],
+    models: new Map(),
   };
   const nothingWaits = () => false;
 
@@ -195,7 +196,23 @@ describe("withSnapshots", () => {
       history: reads.history,
       unreachable: reads.unreachable,
     });
-  const nothing: MachineReads = { usage: [], history: [], projects: [] };
+  const nothing: MachineReads = { usage: [], history: [], projects: [], models: new Map() };
+
+  it("names a disconnected computer's models as they were when it was read", () => {
+    const models = [{ instanceId: "devin", driver: "acpRegistry", models: [], settings: [] }];
+    const [read] = snapshotsToSave(
+      2026,
+      {
+        usage: [usage(LAPTOP)],
+        history: [history(LAPTOP)],
+        projects: [],
+        models: new Map([[LAPTOP, models]]),
+      },
+      saved(),
+      NOW,
+    );
+    expect(withSnapshots(nothing, saved(read!), nothingWaits).models).toEqual(models);
+  });
 
   it("reads a computer that isn't connected from its snapshot, without a warning", () => {
     const kept = snapshot(LAPTOP);
@@ -238,7 +255,12 @@ describe("withSnapshots", () => {
   });
 
   it("goes back to reading a computer live once it connects again", () => {
-    const again = { usage: [usage(LAPTOP)], history: [history(LAPTOP)], projects: [] };
+    const again = {
+      usage: [usage(LAPTOP)],
+      history: [history(LAPTOP)],
+      projects: [],
+      models: new Map(),
+    };
     const reads = withSnapshots(again, saved(snapshot(LAPTOP)), nothingWaits);
     expect(reads.usage).toEqual(again.usage);
     expect(reads.cachedAt.size).toBe(0);
@@ -279,6 +301,7 @@ describe("snapshotsToSave", () => {
     usage: [usage(LAPTOP)],
     history: [history(LAPTOP, { threads: [thread("live")] })],
     projects: [project(LAPTOP, "mine"), project(DESKTOP, "theirs")],
+    models: new Map(),
   };
   const toSave = (reads: MachineReads, kept = saved(), now = NOW) =>
     snapshotsToSave(2026, reads, kept, now);
@@ -331,6 +354,7 @@ describe("finishedMachines", () => {
     usage: [usage(LAPTOP), usage(DESKTOP)],
     history: [history(LAPTOP), history(DESKTOP)],
     projects: [],
+    models: new Map(),
   };
   const kept = saved(...snapshotsToSave(2026, live, saved(), NOW));
   const done = (
@@ -403,7 +427,12 @@ describe("finishedMachines", () => {
     };
     expect(done(reads, saved())).toEqual([DESKTOP]);
     expect(
-      done(reads, saved(...snapshotsToSave(2026, { ...reads, projects: [] }, saved(), NOW))),
+      done(
+        reads,
+        saved(
+          ...snapshotsToSave(2026, { ...reads, projects: [], models: new Map() }, saved(), NOW),
+        ),
+      ),
     ).toEqual([LAPTOP, DESKTOP]);
   });
 });

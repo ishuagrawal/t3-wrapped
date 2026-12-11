@@ -20,7 +20,7 @@ export function IntroScene({
   footnote: ReactNode;
 }) {
   return (
-    <SceneFrame>
+    <SceneFrame layout="cover">
       <SceneHeader
         className={action === null ? "invisible" : ""}
         title={
@@ -111,15 +111,9 @@ export function TokensScene({ stats, labels }: SceneProps) {
     <SceneFrame>
       <SceneHeader
         size="hero"
-        className="@container"
         title={
           <>
-            <span
-              data-wrapped-size="mega"
-              data-wrapped-fit=""
-              style={vars({ "--chars": total.length })}
-              className="block text-(--w-accent)"
-            >
+            <span data-wrapped-size="mega" className="block text-(--w-accent)">
               <Odometer value={total} />
             </span>
             <Line i={4}>
@@ -138,34 +132,35 @@ export function TokensScene({ stats, labels }: SceneProps) {
             </T>
           ) : null
         }
-      >
-        <div className="mt-7 flex flex-wrap gap-2">
-          {stats.peakDay && stats.peakDay.tokens > 0 ? (
-            <Chip i={5} tone="accent">
-              <T>
-                Peak ·{" "}
-                <Var>
-                  <Stat>{compact.format(stats.peakDay.tokens)}</Stat>
-                </Var>{" "}
-                on{" "}
-                <Var>
-                  <Stat>{day(stats.peakDay.day, "short")}</Stat>
-                </Var>
-              </T>
-            </Chip>
-          ) : null}
-          {stats.cachedTokens > 0 ? (
-            <Chip i={6}>
-              <T>
-                <Var>
-                  <Stat>{percent.format(stats.cachedTokens / (stats.totalTokens || 1))}</Stat>
-                </Var>{" "}
-                cached input
-              </T>
-            </Chip>
-          ) : null}
-        </div>
-      </SceneHeader>
+        pills={
+          <>
+            {stats.peakDay && stats.peakDay.tokens > 0 ? (
+              <Chip i={5} tone="accent">
+                <T>
+                  Peak ·{" "}
+                  <Var>
+                    <Stat>{compact.format(stats.peakDay.tokens)}</Stat>
+                  </Var>{" "}
+                  on{" "}
+                  <Var>
+                    <Stat>{day(stats.peakDay.day, "short")}</Stat>
+                  </Var>
+                </T>
+              </Chip>
+            ) : null}
+            {stats.cachedTokens > 0 ? (
+              <Chip i={6}>
+                <T>
+                  <Var>
+                    <Stat>{percent.format(stats.cachedTokens / (stats.totalTokens || 1))}</Stat>
+                  </Var>{" "}
+                  cached input
+                </T>
+              </Chip>
+            ) : null}
+          </>
+        }
+      />
       {stages.length > 0 ? (
         <RocketArt
           stages={stages}

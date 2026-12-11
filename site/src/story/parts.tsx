@@ -1,5 +1,6 @@
+import { useGT } from "@t3-wrapped/text";
 import type { UsageProviderKind } from "@t3tools/contracts";
-import { CpuIcon } from "lucide-react";
+import { ArrowRightIcon, CpuIcon } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -9,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { observeResize } from "../t3code/lib/observeResize";
 import { cn } from "../t3code/lib/utils";
 import { ProviderInstanceIcon } from "../t3code/components/chat/ProviderInstanceIcon";
 import { PROVIDER_PRESENTATION } from "../t3code/components/usage/usageProviders";
@@ -76,15 +78,20 @@ export function SceneFrame({
   layout = "split",
   className,
   ...props
-}: ComponentProps<"article"> & { layout?: "split" | "stack" | "center" }) {
+}: ComponentProps<"article"> & { layout?: "split" | "cover" | "stack" | "center" }) {
   return (
     <article
       aria-labelledby="wrapped-heading"
+      data-wrapped-frame={layout}
       className={cn(
-        "relative isolate z-[2] min-h-full w-full flex-1 overflow-hidden px-6 py-9 sm:px-10 sm:py-10 lg:px-16 lg:py-12",
-        layout === "split" &&
-          "grid content-center items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14",
-        layout === "stack" && "flex flex-col justify-center gap-8 lg:gap-10",
+        // Clipped, not hidden: that would make it a scroller, which pinned words can't stick past.
+        "relative isolate z-[2] min-h-full w-full flex-1 overflow-clip px-6 py-9 sm:px-10 sm:py-10 lg:px-16 lg:py-12",
+        (layout === "split" || layout === "cover") &&
+          "grid grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-14",
+        // Stacked, the words start every slide from its top, and the picture has the rest.
+        layout === "split" && "max-lg:grid-rows-[auto_1fr] lg:content-center",
+        layout === "cover" && "content-center",
+        layout === "stack" && "flex flex-col gap-8 lg:justify-center lg:gap-10",
         layout === "center" && "flex flex-col items-center justify-center gap-8 text-center",
         className,
       )}
@@ -93,40 +100,139 @@ export function SceneFrame({
   );
 }
 
-/** A chapter's words: a headline and at most one line under it. */
+/** A headline's words never shrink past this much of their size; what still doesn't fit is cut short. */
+const SMALLEST_HEADLINE = 0.6;
+
+/** Shrinks a headline, all lines together, until its longest fits across its column. */
+function fitHeadline(headline: HTMLElement | null) {
+  if (!headline) return;
+  const fit = () => {
+    const lines = headline.querySelectorAll<HTMLElement>(
+      "[data-wrapped-line] > span, [data-wrapped-size]",
+    );
+    headline.style.setProperty("--w-fit", "1");
+    for (const line of lines) line.style.width = "max-content";
+    const widest = Math.max(...[...lines].map((line) => line.getBoundingClientRect().width));
+    for (const line of lines) line.style.removeProperty("width");
+    // A big figure keeps every digit, however small they get.
+    const smallest = headline.querySelector("[data-wrapped-size]") ? 0 : SMALLEST_HEADLINE;
+    // A hair to spare, since glyphs round to their own widths at each size.
+    const across = headline.clientWidth * 0.985;
+    // A headline of a single line may wrap onto a second, which words seldom fill.
+    const room = (lines.length === 1 ? across * 1.8 : across) / widest;
+    const fitted = Math.min(1, Math.max(smallest, room));
+    headline.style.setProperty("--w-fit", String(fitted));
+  };
+  let mounted = true;
+  // The first measure may come before the typeface does.
+  void document.fonts.ready.then(() => {
+    if (mounted) fit();
+  });
+  const unobserve = observeResize(headline, fit);
+  return () => {
+    mounted = false;
+    unobserve();
+  };
+}
+
+/** Marks a scroller with where it has more to show, for CSS to fade. */
+export function watchScrollEdges(
+  scroller: HTMLElement | null,
+  onScrollable?: (scrollable: boolean) => void,
+) {
+  if (!scroller) return;
+  const read = () => {
+    const { scrollTop, scrollHeight, clientHeight } = scroller;
+    const below = scrollHeight - clientHeight - scrollTop;
+    onScrollable?.(scrollTop > 1 || below > 1);
+    scroller.toggleAttribute("data-more-above", scrollTop > 1);
+    scroller.toggleAttribute("data-more-below", below > 1);
+  };
+  scroller.addEventListener("scroll", read, { passive: true });
+  const unobserve = observeResize([scroller, ...scroller.children], read);
+  return () => {
+    unobserve();
+    scroller.removeEventListener("scroll", read);
+  };
+}
+
+/** Pills that scroll are a stop for the Tab key, so the arrow keys can scroll them. */
+const watchPills = (pills: HTMLElement | null) =>
+  watchScrollEdges(pills, (scrollable) => {
+    pills!.tabIndex = scrollable ? 0 : -1;
+  });
+
+/**
+ * A chapter's words, laid out alike on every slide: a headline, at most one line under it, then
+ * its pills, which scroll within the room left to them.
+ */
 export function SceneHeader({
   title,
   sub,
+  pills,
+  pillsIn = "row",
+  more,
   size = "title",
   className,
   children,
 }: {
   title: ReactNode;
   sub?: ReactNode;
+  pills?: ReactNode;
+  pillsIn?: "row" | "column";
+  /** Follows the pills, and scrolls with them. */
+  more?: ReactNode;
   size?: "title" | "hero";
   className?: string;
   children?: ReactNode;
 }) {
+  const gt = useGT();
   return (
-    <header className={cn("min-w-0", className)}>
+    <header data-wrapped-copy="" className={cn("min-w-0", className)}>
       <h1
+        ref={fitHeadline}
         id="wrapped-heading"
         data-wrapped-display=""
         data-wrapped-size={size}
-        className="text-balance wrap-anywhere"
+        className="text-balance"
       >
         {title}
       </h1>
-      {sub ? (
-        <p
-          data-wrapped-in=""
-          style={vars({ "--i": 4 })}
-          className="mt-5 max-w-[52ch] text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg lg:text-xl"
-        >
-          {sub}
-        </p>
-      ) : null}
-      {children}
+      <div data-wrapped-details="">
+        {sub ? (
+          <p
+            data-wrapped-in=""
+            style={vars({ "--i": 4 })}
+            className="mt-5 max-w-[52ch] shrink-0 text-base leading-snug font-medium text-balance text-(--w-muted) sm:text-lg lg:text-xl"
+          >
+            {sub}
+          </p>
+        ) : null}
+        {pills || more ? (
+          <div
+            ref={watchPills}
+            data-wrapped-pills=""
+            role="group"
+            aria-label={gt`Details`}
+            className="mt-6"
+          >
+            <div>
+              {pills ? (
+                <div
+                  className={cn(
+                    "flex gap-2",
+                    pillsIn === "row" ? "flex-wrap" : "flex-col items-start",
+                  )}
+                >
+                  {pills}
+                </div>
+              ) : null}
+              {more}
+            </div>
+          </div>
+        ) : null}
+        {children}
+      </div>
     </header>
   );
 }
@@ -152,7 +258,7 @@ export function Chip({
       data-wrapped-pop=""
       style={vars({ "--i": i })}
       className={cn(
-        "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap sm:text-base [&>svg]:size-4",
+        "inline-flex max-w-full items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap sm:text-base [&>svg]:size-4 [&>svg]:shrink-0",
         tone === "panel" && "bg-(--w-panel) text-(--w-fg) ring-1 ring-(--w-line) ring-inset",
         tone === "accent" && "bg-(--w-accent) text-(--w-accent-ink) [--w-stat:currentColor]",
         tone === "ink" && "bg-(--w-fg) text-(--w-bg) [--w-stat:currentColor]",
@@ -161,8 +267,47 @@ export function Chip({
     >
       {icon}
       {/* One run of text, so a number set apart inside it keeps its normal spacing. */}
-      <span>{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
       {trail}
+    </span>
+  );
+}
+
+/** Names up to this long keep every letter; when two don't both fit, only longer ones give way. */
+const SHORT_NAME = 12;
+
+/** Two names joined by an arrow, each with an optional mark. */
+export function FromTo({
+  from,
+  to,
+  joiner,
+  fromMark,
+  toMark,
+}: {
+  from: string;
+  to: string;
+  /** What the arrow says to a screen reader. */
+  joiner: ReactNode;
+  fromMark?: ReactNode;
+  toMark?: ReactNode;
+}) {
+  const name = (text: string) => (
+    <span
+      className="min-w-0 truncate"
+      style={{ flexShrink: Math.max(0, [...text].length - SHORT_NAME) }}
+      title={text}
+    >
+      {text}
+    </span>
+  );
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {fromMark}
+      {name(from)}
+      <ArrowRightIcon aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
+      <span className="sr-only"> {joiner} </span>
+      {toMark}
+      {name(to)}
     </span>
   );
 }
@@ -372,7 +517,7 @@ export function StatPill({
       )}
     >
       {mark}
-      <span>{name}</span>
+      <span className="max-w-32 truncate sm:max-w-44">{name}</span>
       <Stat>{value}</Stat>
     </span>
   );

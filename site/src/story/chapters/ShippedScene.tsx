@@ -429,6 +429,8 @@ export function ShippedScene({
   const merged = stats.mergedPullRequests;
   const { art, fireballs } = showerArt(shipped);
   const kilo = (lines: number) => compact.format(lines);
+  const linesOf = (ball: (typeof fireballs)[number]) => ball.additions + ball.deletions;
+  const most = Math.max(...fireballs.map(linesOf));
 
   return (
     <SceneFrame>
@@ -504,53 +506,56 @@ export function ShippedScene({
             </T>
           ) : undefined
         }
-      >
-        <div className="mt-7 flex flex-wrap gap-2">
-          <Chip i={5} tone="accent" icon={<GitMergeIcon />}>
-            <T>
-              <Var>
-                <Stat>{percent.format(merged / (stats.pullRequests || 1))}</Stat>
-              </Var>{" "}
-              merge rate
-            </T>
-          </Chip>
-          {shipped.medianDaysToMerge !== null ? (
-            <Chip i={6}>
+        pills={
+          <>
+            <Chip i={5} tone="accent" icon={<GitMergeIcon />}>
               <T>
                 <Var>
-                  <Stat>{days.format(shipped.medianDaysToMerge)}</Stat>
+                  <Stat>{percent.format(merged / (stats.pullRequests || 1))}</Stat>
                 </Var>{" "}
-                to merge
+                merge rate
               </T>
             </Chip>
-          ) : null}
-        </div>
-        {shipped.biggest ? (
-          <div
-            data-wrapped-in=""
-            style={vars({ "--i": 8 })}
-            className="mt-6 flex max-w-md items-center gap-3 rounded-2xl bg-(--w-panel) p-3 ring-1 ring-(--w-line) ring-inset"
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-(--w-fg) text-(--w-bg)">
-              <GitMergeIcon className="size-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block font-mono text-xs font-semibold text-(--w-muted)">
+            {shipped.medianDaysToMerge !== null ? (
+              <Chip i={6}>
                 <T>
-                  Biggest merge ·{" "}
                   <Var>
-                    <Stat>+{number.format(shipped.biggest.additions)}</Stat>
+                    <Stat>{days.format(shipped.medianDaysToMerge)}</Stat>
                   </Var>{" "}
-                  <Var>
-                    <Stat color={REMOVED}>−{number.format(shipped.biggest.deletions)}</Stat>
-                  </Var>
+                  to merge
                 </T>
+              </Chip>
+            ) : null}
+          </>
+        }
+        more={
+          shipped.biggest ? (
+            <div
+              data-wrapped-in=""
+              style={vars({ "--i": 8 })}
+              className="mt-5 flex max-w-md items-center gap-3 rounded-2xl bg-(--w-panel) p-3 ring-1 ring-(--w-line) ring-inset"
+            >
+              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-(--w-fg) text-(--w-bg)">
+                <GitMergeIcon className="size-5" />
               </span>
-              <Quote className="block truncate font-semibold">{shipped.biggest.title}</Quote>
-            </span>
-          </div>
-        ) : null}
-      </SceneHeader>
+              <span className="min-w-0">
+                <span className="block font-mono text-xs font-semibold text-(--w-muted)">
+                  <T>
+                    Biggest merge ·{" "}
+                    <Var>
+                      <Stat>+{number.format(shipped.biggest.additions)}</Stat>
+                    </Var>{" "}
+                    <Var>
+                      <Stat color={REMOVED}>−{number.format(shipped.biggest.deletions)}</Stat>
+                    </Var>
+                  </T>
+                </span>
+                <Quote className="block truncate font-semibold">{shipped.biggest.title}</Quote>
+              </span>
+            </div>
+          ) : null
+        }
+      />
       {/* Holds the picture's place below the words when the slide stacks. */}
       <div aria-hidden="true" className="w-full lg:hidden" style={{ aspectRatio: `${W} / ${H}` }} />
       <div
@@ -580,8 +585,9 @@ export function ShippedScene({
         {fireballs.map((ball, index) =>
           ball.labeled ? (
             <span
-              key={ball.title}
+              key={`${index}:${ball.title}`}
               data-wrapped-in=""
+              data-wrapped-spare={linesOf(ball) < most ? "extra" : "last"}
               className={cn(
                 "absolute max-sm:hidden",
                 ball.side === "right" ? "ps-3" : "-translate-x-full pe-3",
@@ -594,7 +600,7 @@ export function ShippedScene({
               }}
             >
               <StatPill
-                name={<span className="block max-w-44 truncate">{ball.title}</span>}
+                name={ball.title}
                 value={
                   <>
                     +{kilo(ball.additions)} <Stat color={REMOVED}>−{kilo(ball.deletions)}</Stat>

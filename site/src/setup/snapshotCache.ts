@@ -52,6 +52,22 @@ const StoredSnapshot = Schema.Struct({
       isScratch: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
+  models: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        instanceId: Schema.String,
+        driver: Schema.String,
+        models: Schema.Array(
+          Schema.Struct({
+            slug: Schema.String,
+            name: Schema.String,
+            aliases: Schema.optionalKey(Schema.Array(Schema.String)),
+          }),
+        ),
+        settings: Schema.Array(Schema.String),
+      }),
+    ),
+  ),
 });
 const StoredSnapshotJson = Schema.fromJsonString(Schema.toCodecJson(StoredSnapshot));
 const encodeSnapshot = Schema.encodeSync(StoredSnapshotJson);

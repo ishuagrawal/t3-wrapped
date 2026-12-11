@@ -59,10 +59,10 @@ const leaderElbow = (index: number, count: number) =>
 const at = (value: number, of: number) => `${(value / of) * 100}%`;
 /**
  * Narrow slides stack the picture under the words. The pad rocket shifts left so the stage labels
- * on its right fit; the flying one is shorter, as its jets and their labels fan out left and down.
+ * on its right fit, and on wide ones too when a short stage draws it small; the flying one is shorter, as its jets and their labels fan out left and down.
  */
 const CONTAINER = {
-  pad: "pointer-events-none relative mx-auto -mb-9 aspect-square h-[36dvh] -translate-x-[16%] sm:-mb-10 lg:absolute lg:right-0 lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
+  pad: "pointer-events-none relative mx-auto -mb-9 aspect-square h-[36dvh] -translate-x-[24%] min-[22rem]:-translate-x-[16%] sm:-mb-10 lg:absolute lg:right-[max(0px,13rem-29.7cqh)] lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
   flight:
     "pointer-events-none relative mx-auto -mb-9 aspect-square h-[31dvh] translate-x-[5%] sm:-mb-10 lg:absolute lg:right-0 lg:bottom-0 lg:-z-10 lg:m-0 lg:h-full lg:translate-x-0",
 } as const;

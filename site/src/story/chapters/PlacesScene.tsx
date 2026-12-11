@@ -1,11 +1,12 @@
 import { T, Var } from "@t3-wrapped/text";
-import { ArrowRightIcon, SmartphoneIcon } from "lucide-react";
+import { SmartphoneIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
 import type { SceneProps } from "../labels";
 import {
   Chip,
   Dither,
+  FromTo,
   Line,
   SceneFrame,
   SceneHeader,
@@ -835,39 +836,37 @@ export function PlacesScene({ stats, labels: { number } }: SceneProps) {
             </T>
           )
         }
-      >
-        {phone > 0 || links.length > 0 ? (
-          <div className="mt-7 flex flex-col items-start gap-2">
-            {phone > 0 ? (
-              <Chip i={5} tone="accent" icon={<SmartphoneIcon />}>
-                <T>
-                  <Var>
-                    <Stat>{number.format(phone)}</Stat>
-                  </Var>{" "}
-                  threads from your phone
-                </T>
-              </Chip>
-            ) : null}
-            {links.slice(0, MAX_LINK_CHIPS).map((link, index) => (
-              <Chip
-                key={`${link.from}\0${link.to}`}
-                i={6 + index}
-                trail={<Stat>{number.format(link.threads)}</Stat>}
-              >
-                {titleOf.get(link.from)}
-                <ArrowRightIcon
-                  aria-hidden="true"
-                  className="mx-1.5 inline size-3.5 align-[-0.125em] opacity-60"
-                />
-                <span className="sr-only">
-                  <T>sent threads to</T>{" "}
-                </span>
-                {titleOf.get(link.to)}
-              </Chip>
-            ))}
-          </div>
-        ) : null}
-      </SceneHeader>
+        pillsIn="column"
+        pills={
+          phone > 0 || links.length > 0 ? (
+            <>
+              {phone > 0 ? (
+                <Chip i={5} tone="accent" icon={<SmartphoneIcon />}>
+                  <T>
+                    <Var>
+                      <Stat>{number.format(phone)}</Stat>
+                    </Var>{" "}
+                    threads from your phone
+                  </T>
+                </Chip>
+              ) : null}
+              {links.slice(0, MAX_LINK_CHIPS).map((link, index) => (
+                <Chip
+                  key={`${link.from}\0${link.to}`}
+                  i={6 + index}
+                  trail={<Stat>{number.format(link.threads)}</Stat>}
+                >
+                  <FromTo
+                    from={titleOf.get(link.from) ?? ""}
+                    joiner={<T>sent threads to</T>}
+                    to={titleOf.get(link.to) ?? ""}
+                  />
+                </Chip>
+              ))}
+            </>
+          ) : null
+        }
+      />
       {/* Holds the picture's place below the words when the slide stacks. There the picture
           is drawn larger than the card and centred on the cities, its empty sky cropped off. */}
       <div

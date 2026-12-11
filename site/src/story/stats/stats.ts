@@ -1,5 +1,7 @@
 import { UsageDay, type UsageProviderKind, type UsageSummary } from "@t3tools/contracts";
-import { formatModelSlugName } from "@t3tools/shared/model";
+
+import { PROVIDER_PRESENTATION } from "../../t3code/components/usage/usageProviders";
+import { modelNamer, type ModelNamer } from "./modelNames";
 
 const DAY = 86_400_000;
 const WORDS_PER_TOKEN = 0.75;
@@ -223,7 +225,6 @@ export interface WrappedMoment {
   readonly title: string;
   readonly at: string;
   readonly project: string;
-  readonly model: string;
 }
 
 /** Provider commands and placeholders make poor keepsakes; they read as no title at all. */
@@ -244,10 +245,9 @@ const moment = (thread: WrappedThreadInput): WrappedMoment => ({
   title: keepsakeTitle(thread.title),
   at: thread.createdAt,
   project: thread.projectTitle,
-  model: thread.model ? formatModelSlugName(thread.model) : "",
 });
 
-function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
+function activityStats(inputs: readonly WrappedThreadInput[], year: number, nameOf: ModelNamer) {
   const hours = Array.from({ length: 24 }, () => 0);
   const perDay = new Map<string, { threads: number; subagents: number }>();
   const machines = new Map<
@@ -277,15 +277,6 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
     }
   >();
   const byId = new Map<string, WrappedThreadInput>();
-  const modelCache = new Map<string, string>();
-  const formatModel = (raw: string) => {
-    let formatted = modelCache.get(raw);
-    if (formatted === undefined) {
-      formatted = formatModelSlugName(raw);
-      modelCache.set(raw, formatted);
-    }
-    return formatted;
-  };
   const routes = new Map<
     string,
     { from: string; to: string; count: number; crossAgent: boolean }
@@ -358,8 +349,8 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
       firstSubagent ??= thread;
       const parent = thread.parentId ? byId.get(thread.parentId) : undefined;
       if (!parent?.model || !thread.model) continue;
-      const from = formatModel(parent.model);
-      const to = formatModel(thread.model);
+      const from = nameOf(parent.model, parent.agent);
+      const to = nameOf(thread.model, thread.agent);
       const otherAgent = parent.agent !== thread.agent;
       if (from === to && !otherAgent) continue;
       handedOff += 1;
@@ -377,7 +368,7 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
     counts.threads += 1;
     if (thread.kind === "fork") firstFork ??= thread;
     if (thread.model) {
-      const name = formatModel(thread.model);
+      const name = nameOf(thread.model, thread.agent);
       models.set(name, (models.get(name) ?? 0) + 1);
     }
     const hour = created.getHours();
@@ -453,7 +444,6 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number) {
     mergedPullRequests,
     perDay,
     first: titled[0] ? moment(titled[0].thread) : top[0] ? moment(top[0].thread) : null,
-    firstModel: top[0]?.thread.model ? formatModel(top[0].thread.model) : null,
     latest: titled.at(-1) ? moment(titled.at(-1)!.thread) : null,
     firstSubagent: firstSubagent ? moment(firstSubagent) : null,
     firstFork: firstFork ? moment(firstFork) : null,
@@ -502,15 +492,33 @@ export const POLYGLOT_SHARE = 0.2;
 /** Threads a year needs before its thread-share badges can be earned. */
 const BADGE_MIN_THREADS = 20;
 
+/** One row per model and provider, however many IDs the model was recorded under. */
+function modelTotals(rows: WrappedUsageInput["models"], nameOf: ModelNamer) {
+  const totals = new Map<string, WrappedUsageInput["models"][number]>();
+  for (const { provider, totalTokens, costUsd, model: id } of rows) {
+    const model = nameOf(id, PROVIDER_PRESENTATION[provider].driverKind);
+    const key = `${provider}\0${model}`;
+    const known = totals.get(key);
+    totals.set(key, {
+      provider,
+      model,
+      totalTokens: totalTokens + (known?.totalTokens ?? 0),
+      costUsd: costUsd + (known?.costUsd ?? 0),
+    });
+  }
+  return [...totals.values()];
+}
+
 export function wrappedStats(
   usage: WrappedUsageInput,
   threads: readonly WrappedThreadInput[],
   year: number,
+  nameOf: ModelNamer = modelNamer([]),
 ) {
   const start = Date.UTC(year, 0, 1);
   const end = Date.UTC(year + 1, 0, 1);
   const byDay = new Map(usage.daily.map((entry) => [entry.day, entry]));
-  const activity = activityStats(threads, year);
+  const activity = activityStats(threads, year, nameOf);
   const months = Array.from({ length: 12 }, () => 0);
   const weekdays = Array.from({ length: 7 }, () => 0);
   const days: { day: string; tokens: number; threads: number; subagents: number; title: string }[] =
@@ -563,10 +571,7 @@ export function wrappedStats(
       .filter((entry) => entry.totalTokens > 0)
       .toSorted((a, b) => b.totalTokens - a.totalTokens);
   const providers = rank(usage.providers);
-  const models = rank(usage.models).map((row) => ({
-    ...row,
-    model: formatModelSlugName(row.model),
-  }));
+  const models = rank(modelTotals(usage.models, nameOf));
   const peakMonth = peak(months);
   const typicalDay = activeDays > 0 ? usage.totalTokens / activeDays : 0;
   const topModelShare =
@@ -752,7 +757,10 @@ const demoMix = (month: number): readonly (readonly [UsageProviderKind, number])
         ];
 
 /** A year of invented activity. `titles[0]` names the marathon thread. */
-export function demoWrappedStats(year: number, titles: readonly string[] = []) {
+export function demoActivity(
+  year: number,
+  titles: readonly string[] = [],
+): { usage: WrappedUsageInput; threads: WrappedThreadInput[] } {
   const start = Date.UTC(year, 0, 1);
   const dayCount = (Date.UTC(year + 1, 0, 1) - start) / DAY;
   const providerTotals = new Map<UsageProviderKind, number>();
@@ -876,8 +884,8 @@ export function demoWrappedStats(year: number, titles: readonly string[] = []) {
   const outputTokens = Math.round(totalTokens * 0.12);
   const cachedInputTokens = Math.round(totalTokens * 0.57);
   const costUsd = models.reduce((sum, row) => sum + row.costUsd, 0);
-  return wrappedStats(
-    {
+  return {
+    usage: {
       daily,
       models,
       providers: [...providerTotals].map(([provider, tokens]) => ({
@@ -895,6 +903,5 @@ export function demoWrappedStats(year: number, titles: readonly string[] = []) {
       sessions: threads.length,
     },
     threads,
-    year,
-  );
+  };
 }

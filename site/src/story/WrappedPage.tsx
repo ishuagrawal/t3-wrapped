@@ -59,7 +59,7 @@ import {
   wrappedSceneIds,
   type SceneId,
 } from "./chapters/scenes";
-import { ModelMark, vars } from "./parts";
+import { ModelMark, vars, watchScrollEdges } from "./parts";
 import { sceneLayout, sceneScrim, stageSize, type StageSize } from "./art/scenery";
 import { toneStyle, type Tone } from "./tones";
 import { WrappedButton, WrappedNudge } from "./controls";
@@ -83,6 +83,7 @@ import {
   type WrappedGap,
   type WrappedStats,
 } from "./stats/stats";
+import { modelLists, modelNamer } from "./stats/modelNames";
 import { wrappedThreadInputs } from "./stats/threads";
 import "./wrapped.css";
 
@@ -188,7 +189,7 @@ function Backdrop({
   );
 }
 
-interface Story {
+export interface Story {
   readonly year: number;
   readonly stats: WrappedStats;
   readonly untilDay: string;
@@ -310,7 +311,7 @@ interface LeavingTurn {
   readonly arrival: Arrival;
 }
 
-function WrappedStory({
+export function WrappedStory({
   live,
   pending,
   empty,
@@ -523,6 +524,15 @@ function WrappedStory({
     }
   }, [coverLayout, sizeKey, sceneId, waiting]);
 
+  const scroller = (element: HTMLDivElement | null) => {
+    surface.current = element;
+    const unwatch = watchScrollEdges(element);
+    return () => {
+      surface.current = null;
+      unwatch?.();
+    };
+  };
+
   // The modal mounts the stage after this component, so measure it once it exists.
   const measure = (element: HTMLElement) =>
     observeResize(element, () => {
@@ -575,6 +585,7 @@ function WrappedStory({
     setEnterDirection(direction);
     setHasNavigated(true);
     setIndex(nextIndex);
+    surface.current?.scrollTo({ top: 0 });
   };
 
   const goTo = (next: number, moveFocus = true) => {
@@ -873,7 +884,7 @@ function WrappedStory({
           className="relative isolate min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/60 shadow-sm sm:rounded-3xl"
         >
           <div
-            ref={surface}
+            ref={scroller}
             tabIndex={-1}
             className="relative h-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none"
           >
@@ -990,6 +1001,7 @@ function WrappedStory({
               </div>
             </div>
           </div>
+          <span aria-hidden="true" data-wrapped-foot="" />
         </main>
 
         <footer className="relative flex min-h-11 shrink-0 items-center sm:min-h-12">
@@ -1089,6 +1101,10 @@ function WrappedPageContent({
 }) {
   const projects = useProjects();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  const providers = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
+  const models = new Map(
+    [...providers].map(([environmentId, list]) => [environmentId, modelLists(list)] as const),
+  );
   // Waits for every machine that may still answer; one that is off or refused shows as a gap.
   const waitsOn = (environmentId: EnvironmentId) => {
     const phase = presentations.get(environmentId)?.connection.phase;
@@ -1108,7 +1124,7 @@ function WrappedPageContent({
   const cache = standalone?.snapshots;
   const saved = cache?.saved?.get(year) ?? NO_SNAPSHOTS;
   const reads = withSnapshots(
-    { usage: usage.environments, history, projects },
+    { usage: usage.environments, history, projects, models },
     saved,
     (environmentId) => waiting.has(environmentId),
   );
@@ -1119,11 +1135,11 @@ function WrappedPageContent({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps each live read in this browser's database
   useEffect(() => {
     if (saveSnapshot === undefined) return;
-    const current = { usage: usage.environments, history, projects };
+    const current = { usage: usage.environments, history, projects, models };
     for (const snapshot of snapshotsToSave(year, current, saved, new Date())) {
       saveSnapshot(snapshot);
     }
-  }, [saveSnapshot, year, usage.environments, history, projects, saved]);
+  }, [saveSnapshot, year, usage.environments, history, projects, models, saved]);
 
   let live: Story | null = null;
   if (ready) {
@@ -1133,6 +1149,7 @@ function WrappedPageContent({
       { ...merged, cacheSavingsUsd: merged.costQuality.cacheSavingsUsd },
       threads,
       year,
+      modelNamer(reads.models),
     );
     const gaps = activityGaps({
       environments: reads.usage,

@@ -17,6 +17,7 @@ Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 site/src/
   main.tsx    entry point
   story/      the Wrapped story: its page, chapters/, art/, stats/ and audio/
+  scenarios/  made-up years that push the slides to their limits
   setup/      connecting computers: the setup panel, pairing and its clips/
   t3code/     the parts of the T3 Code web app the site runs on
 packages/
@@ -38,7 +39,7 @@ Requires Node 26 and pnpm 12.
 
 ```sh
 pnpm install
-pnpm dev        # local dev server
+pnpm dev        # local dev server; /scenarios.html on it shows every slide with awkward data
 pnpm build      # production build into site/dist
 pnpm preview    # serve the production build, with the live site's headers
 pnpm check      # formatting, lint, types and tests

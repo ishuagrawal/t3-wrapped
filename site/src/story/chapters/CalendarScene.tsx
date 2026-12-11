@@ -263,31 +263,36 @@ export function CalendarScene(props: SceneProps) {
             </Line>
           </T>
         }
+        pills={
+          <>
+            {stats.longestStreak > 1 ? (
+              <Chip i={5} tone="accent" icon={<FlameIcon />}>
+                <T>
+                  <Var>
+                    <Stat>{number.format(stats.longestStreak)}</Stat>
+                  </Var>
+                  -day streak
+                </T>
+              </Chip>
+            ) : null}
+            {busiest ? (
+              <Chip i={6} tone="ink" icon={<FlagIcon />}>
+                <T>
+                  Peak ·{" "}
+                  <Var>
+                    <Stat>{day(busiest.day, "short")}</Stat>
+                  </Var>
+                </T>
+              </Chip>
+            ) : null}
+          </>
+        }
+      />
+      <div
+        data-wrapped-in=""
+        style={vars({ "--i": 3 })}
+        className="grid min-w-0 gap-3 max-lg:my-auto"
       >
-        <div className="mt-7 flex flex-wrap gap-2">
-          {stats.longestStreak > 1 ? (
-            <Chip i={5} tone="accent" icon={<FlameIcon />}>
-              <T>
-                <Var>
-                  <Stat>{number.format(stats.longestStreak)}</Stat>
-                </Var>
-                -day streak
-              </T>
-            </Chip>
-          ) : null}
-          {busiest ? (
-            <Chip i={6} tone="ink" icon={<FlagIcon />}>
-              <T>
-                Peak ·{" "}
-                <Var>
-                  <Stat>{day(busiest.day, "short")}</Stat>
-                </Var>
-              </T>
-            </Chip>
-          ) : null}
-        </div>
-      </SceneHeader>
-      <div data-wrapped-in="" style={vars({ "--i": 3 })} className="grid min-w-0 gap-3">
         <ContributionGraph
           stats={stats}
           untilDay={untilDay}

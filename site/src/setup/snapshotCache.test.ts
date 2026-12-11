@@ -73,6 +73,17 @@ const snapshot = (
       updatedAt: "2026-01-01T00:00:00.000Z",
     },
   ],
+  models: [
+    {
+      instanceId: "claudeAgent",
+      driver: "claudeAgent",
+      models: [
+        { slug: "claude-opus-5-5", name: "Claude Opus 5.5", aliases: ["opus"] },
+        { slug: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      ],
+      settings: ["high"],
+    },
+  ],
   ...overrides,
 });
 

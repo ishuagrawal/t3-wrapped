@@ -44,12 +44,11 @@ export function ArchetypeScene({
     <SceneFrame>
       <SceneHeader
         size="hero"
-        className="@container"
         title={
           <span
             className="block"
             style={{
-              fontSize: `min(7rem, calc(100cqi / ${(longest * 0.54).toFixed(2)}))`,
+              fontSize: `calc(min(7rem, 16cqh, 100cqi / ${(longest * 0.54).toFixed(2)}) * var(--w-fit, 1))`,
             }}
           >
             <Line>{gt`You’re the`}</Line>
@@ -65,13 +64,12 @@ export function ArchetypeScene({
             {sentence}
           </span>
         ))}
-      >
-        <div className="mt-7 flex flex-wrap gap-2">
+        pills={
           <Chip i={0} tone="accent">
             <Stat>{proof}</Stat> {badge.proof}
           </Chip>
-        </div>
-      </SceneHeader>
+        }
+      />
       <div
         data-wrapped-planet-in=""
         className="relative isolate mx-auto aspect-square w-full max-w-[32rem]"

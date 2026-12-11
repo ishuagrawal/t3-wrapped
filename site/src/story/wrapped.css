@@ -172,9 +172,13 @@
   image-rendering: pixelated;
 }
 
-/* The frame stays dark around the sky, and is what the nebula is fixed against. */
+/*
+ * The frame stays dark around the sky, is what the nebula is fixed against, and is what a slide's
+ * words are laid out against.
+ */
 [data-wrapped-shell] {
   contain: paint;
+  container: wrapped-stage / size;
   background-color: #0b0b0e;
 }
 
@@ -197,18 +201,18 @@
   font-feature-settings: "tnum" 1;
 }
 
+/*
+ * Headlines shrink with a short stage, and all together by `--w-fit` when their longest line
+ * wouldn't fit across its column (see `fitHeadline` in parts.tsx).
+ */
 [data-wrapped-size="mega"] {
-  font-size: clamp(4.6rem, 12vw, 11.5rem);
-}
-/* A figure that can't wrap shrinks to its column; --chars is its length. */
-[data-wrapped-size="mega"][data-wrapped-fit] {
-  font-size: min(clamp(4.6rem, 12vw, 11.5rem), calc(100cqi / (var(--chars) * 0.6)));
+  font-size: calc(min(clamp(4.6rem, 12vw, 11.5rem), 26cqh) * var(--w-fit, 1));
 }
 [data-wrapped-size="hero"] {
-  font-size: clamp(3.2rem, 7vw, 7rem);
+  font-size: calc(clamp(2rem, 16cqh, clamp(3.2rem, 7vw, 7rem)) * var(--w-fit, 1));
 }
 [data-wrapped-size="title"] {
-  font-size: clamp(2.6rem, 5.4vw, 5.4rem);
+  font-size: calc(clamp(2rem, 16cqh, clamp(2.6rem, 5.4vw, 5.4rem)) * var(--w-fit, 1));
 }
 [data-wrapped-size="year"] {
   font-size: clamp(9rem, 30vw, 26rem);
@@ -223,6 +227,122 @@
 
 [data-wrapped-line] > span {
   display: block;
+}
+
+/* Each line of a headline keeps to one line of the slide; a headline of a single line may wrap. */
+[data-wrapped-line]:not(:only-child) > span {
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * A slide's words. Beside the picture they fill the stage's height: the headline rests on the same
+ * line of every slide, and its details have the space under it to themselves. A slide taller than
+ * the stage scrolls past them.
+ */
+[data-wrapped-copy] {
+  container-type: inline-size;
+}
+
+@media (width >= 64rem) {
+  [data-wrapped-frame="split"] > [data-wrapped-copy] {
+    position: sticky;
+    top: 3rem;
+    display: grid;
+    grid-template-rows: minmax(max-content, 1.25fr) minmax(5.5rem, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    align-self: start;
+    height: calc(100cqh - 6rem);
+    min-height: 19rem;
+  }
+
+  [data-wrapped-frame="split"] > [data-wrapped-copy] > h1 {
+    align-self: end;
+  }
+
+  [data-wrapped-frame="split"] [data-wrapped-details] {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  /* Padded so a pill's bounce isn't clipped, and pulled back out so it still lines up. */
+  [data-wrapped-frame="split"] [data-wrapped-pills] {
+    min-height: 0;
+    padding: 0.5rem;
+    margin-inline: -0.5rem;
+    margin-block-end: -0.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    outline: none;
+  }
+}
+
+/* On a short stage, the headline moves up to leave its details more room. */
+@container wrapped-stage (height < 34rem) {
+  @media (width >= 64rem) {
+    [data-wrapped-frame="split"] > [data-wrapped-copy] {
+      grid-template-rows: max-content minmax(5.5rem, 1fr);
+    }
+  }
+}
+
+/* Labels a small picture has no room for, the last to go only on the smallest. */
+@container wrapped-stage (height < 42rem) or (width < 62rem) {
+  [data-wrapped-spare="extra"] {
+    display: none;
+  }
+}
+
+@container wrapped-stage (height < 30rem) {
+  [data-wrapped-spare] {
+    display: none;
+  }
+}
+
+/* Whatever there is more of, past either end, fades into the sky. */
+[data-wrapped-pills]:is([data-more-above], [data-more-below]) {
+  --above: 0px;
+  --below: 0px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--above),
+    #000 calc(100% - var(--below)),
+    transparent
+  );
+}
+
+[data-wrapped-pills][data-more-above] {
+  --above: min(2rem, 25%);
+}
+
+[data-wrapped-pills][data-more-below] {
+  --below: min(3rem, 35%);
+}
+
+[data-wrapped-pills]:focus-visible {
+  border-radius: 1rem;
+  box-shadow: inset 0 0 0 2px var(--w-line-strong);
+}
+
+/* A slide taller than the stage, as on a phone, fades out along its foot until its end shows. */
+[data-wrapped-foot] {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 3;
+  height: 5.5rem;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to top, var(--w-bg), transparent);
+  transition: opacity 200ms ease;
+}
+
+[data-more-below] + [data-wrapped-foot] {
+  opacity: 1;
 }
 
 /* Letters and separators sit in the same box as the reels, or they ride on a different baseline. */

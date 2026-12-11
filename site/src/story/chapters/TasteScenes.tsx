@@ -1,15 +1,15 @@
 import { Plural, T, Var } from "@t3-wrapped/text";
-import { ArrowRightIcon } from "lucide-react";
 import type { UsageProviderKind } from "@t3tools/contracts";
 import type { ComponentProps, ReactNode } from "react";
 
 import { observeResize } from "../../t3code/lib/observeResize";
 import { cn } from "../../t3code/lib/utils";
 import { T3_WORDMARK_PATH } from "../../t3code/components/T3Wordmark";
-import { shortModelName, type SceneProps } from "../labels";
+import type { SceneProps } from "../labels";
 import {
   Chip,
   Dither,
+  FromTo,
   Line,
   harnessOf,
   ModelMark,
@@ -108,36 +108,37 @@ export function ThreadsScene({ stats, labels, projects }: SceneProps) {
             <Line i={1}>threads.</Line>
           </T>
         }
-      >
-        <div className="mt-7 flex flex-wrap gap-2">
-          {stats.subagents > 0 ? (
-            <Chip i={5} tone="accent">
+        pills={
+          <>
+            {stats.subagents > 0 ? (
+              <Chip i={5} tone="accent">
+                <T>
+                  <Var>
+                    <Stat>{number.format(stats.subagents)}</Stat>
+                  </Var>{" "}
+                  subagents
+                </T>
+              </Chip>
+            ) : null}
+            <Chip i={6}>
               <T>
                 <Var>
-                  <Stat>{number.format(stats.subagents)}</Stat>
+                  <Stat>{compact.format(stats.items)}</Stat>
                 </Var>{" "}
-                subagents
+                steps
               </T>
             </Chip>
-          ) : null}
-          <Chip i={6}>
-            <T>
-              <Var>
-                <Stat>{compact.format(stats.items)}</Stat>
-              </Var>{" "}
-              steps
-            </T>
-          </Chip>
-          <Chip i={7}>
-            <T>
-              <Var>
-                <Stat>{number.format(stats.projects.length)}</Stat>
-              </Var>{" "}
-              projects
-            </T>
-          </Chip>
-        </div>
-      </SceneHeader>
+            <Chip i={7}>
+              <T>
+                <Var>
+                  <Stat>{number.format(stats.projects.length)}</Stat>
+                </Var>{" "}
+                projects
+              </T>
+            </Chip>
+          </>
+        }
+      />
       <div className="min-w-0">
         {layouts.map((frame) => (
           <div key={frame.key} className={cn("@container relative w-full", frame.className)}>
@@ -233,11 +234,13 @@ function OrbitLabel({
   return (
     <span
       className={cn(
-        "grid justify-items-center rounded-xl bg-(--w-bg) px-3 py-1 text-center ring-1 ring-(--w-line) ring-inset",
+        "grid w-max justify-items-center rounded-xl bg-(--w-bg) px-3 py-1 text-center ring-1 ring-(--w-line) ring-inset",
         className,
       )}
     >
-      <span className="text-sm font-semibold whitespace-nowrap">{shortModelName(model)}</span>
+      <span className="line-clamp-2 max-w-24 text-xs leading-tight font-semibold text-balance sm:max-w-44 sm:text-sm">
+        {model}
+      </span>
       <span className="font-mono text-2xs whitespace-nowrap text-(--w-muted)">
         {byTokens ? (
           <T>
@@ -444,43 +447,44 @@ export function ModelsScene({ stats, labels: { percent, compact, number } }: Sce
           top ? (
             <T>
               <Line>Top model</Line>
-              <Line i={1} className="text-(--w-accent)">
-                <Var>{shortModelName(top.model)}</Var>
+              <Line i={1} className="text-(--w-accent)" title={top.model}>
+                <Var>{top.model}</Var>
               </Line>
             </T>
           ) : null
         }
-      >
-        {top ? (
-          <div className="mt-7 flex flex-wrap gap-2">
-            <Chip i={5} tone="accent">
-              {byTokens ? (
+        pills={
+          top ? (
+            <>
+              <Chip i={5} tone="accent">
+                {byTokens ? (
+                  <T>
+                    <Var>
+                      <Stat>{percent.format(top.value / total)}</Stat>
+                    </Var>{" "}
+                    of tokens
+                  </T>
+                ) : (
+                  <T>
+                    <Var>
+                      <Stat>{percent.format(top.value / total)}</Stat>
+                    </Var>{" "}
+                    of threads
+                  </T>
+                )}
+              </Chip>
+              <Chip i={6}>
                 <T>
                   <Var>
-                    <Stat>{percent.format(top.value / total)}</Stat>
+                    <Stat>{number.format(stats.modelCount)}</Stat>
                   </Var>{" "}
-                  of tokens
+                  models tried
                 </T>
-              ) : (
-                <T>
-                  <Var>
-                    <Stat>{percent.format(top.value / total)}</Stat>
-                  </Var>{" "}
-                  of threads
-                </T>
-              )}
-            </Chip>
-            <Chip i={6}>
-              <T>
-                <Var>
-                  <Stat>{number.format(stats.modelCount)}</Stat>
-                </Var>{" "}
-                models tried
-              </T>
-            </Chip>
-          </div>
-        ) : null}
-      </SceneHeader>
+              </Chip>
+            </>
+          ) : null
+        }
+      />
       {top ? (
         <div className="relative mx-auto aspect-square w-full max-w-[34rem]">
           <svg
@@ -936,21 +940,20 @@ function RouteChip({
   return (
     <Chip
       i={i}
-      icon={
-        <span className="flex items-center gap-1">
-          <ModelMark model={from} provider={harness(from)} className="size-4" />
-          <ArrowRightIcon aria-hidden="true" className="size-3 text-(--w-faint)" />
-          <ModelMark model={to} provider={harness(to)} className="size-4" />
-        </span>
-      }
       trail={
-        <span className="text-sm">
+        <span className="text-xs sm:text-sm">
           <Stat>{number.format(count)}</Stat>
         </span>
       }
     >
-      <span className="text-sm">
-        {shortModelName(from)} → {shortModelName(to)}
+      <span className="text-xs sm:text-sm">
+        <FromTo
+          from={from}
+          fromMark={<ModelMark model={from} provider={harness(from)} className="size-4 shrink-0" />}
+          joiner={<T>sent subagents to</T>}
+          to={to}
+          toMark={<ModelMark model={to} provider={harness(to)} className="size-4 shrink-0" />}
+        />
       </span>
     </Chip>
   );
@@ -962,42 +965,56 @@ function labelPlacement(flare: Flare) {
   return { x: world.x, y: world.y - WORLD_R - EDGE_GLOW };
 }
 
-/** The least room, in CSS pixels, kept between two labels. */
+/** The least room, in CSS pixels, kept between two labels, and from a label to the stage's edge. */
 const LABEL_GAP = 4;
+const LABEL_INSET = 10;
 
 /**
- * Lifts any label that would overlap the label of a lower world, just far enough to clear it, so
- * neighbours on a narrow screen stay apart while every label stays centred over its own world.
- * Sizes come from layout, not on-screen boxes, so the labels' entrance motion can't skew them.
+ * Keeps the labels inside the picture and off each other, so neighbours on a narrow screen stay
+ * apart. One that would cover another world, or the label of a lower one, lifts just far enough to
+ * clear it, or slides aside if that would take it off the slide. Sizes come from layout, not
+ * on-screen boxes, so the labels' entrance motion can't skew them.
  */
-function liftCrowdedLabels(art: HTMLElement, anchors: readonly { x: number; y: number }[]) {
+function spreadCrowdedLabels(art: HTMLElement, flares: readonly Flare[]) {
   const nodes = [...art.querySelectorAll<HTMLElement>("[data-wrapped-crew-label]")];
   const scaleX = art.clientWidth / ART;
   const scaleY = art.clientHeight / ART;
-  const boxes = nodes.map((node, index) => {
-    const anchor = anchors[index]!;
+  // Stacked under the words, the picture starts part way down the slide.
+  const highest = LABEL_INSET - art.offsetTop;
+  const labels = nodes.map((node, index) => {
+    const anchor = labelPlacement(flares[index]!);
     const x = anchor.x * scaleX;
+    const bottom = anchor.y * scaleY;
+    const [width, height] = [node.offsetWidth, node.offsetHeight];
+    const left = Math.min(art.clientWidth - LABEL_INSET - width, x - width / 2);
+    return { node, x, bottom, width, height, left: Math.max(LABEL_INSET, left) };
+  });
+  const taken = flares.map((flare) => {
+    const { x, y } = flareWorld(flare);
     return {
-      node,
-      left: x - node.offsetWidth / 2,
-      right: x + node.offsetWidth / 2,
-      bottom: anchor.y * scaleY,
-      height: node.offsetHeight,
+      left: (x - WORLD_R) * scaleX,
+      right: (x + WORLD_R) * scaleX,
+      top: (y - WORLD_R) * scaleY,
+      bottom: (y + WORLD_R) * scaleY,
     };
   });
-  const placed: { left: number; right: number; top: number; bottom: number }[] = [];
-  for (const box of boxes.toSorted((a, b) => b.bottom - a.bottom)) {
-    let bottom = box.bottom;
-    for (const other of placed.toSorted((a, b) => b.bottom - a.bottom)) {
+  for (const label of labels.toSorted((a, b) => b.bottom - a.bottom)) {
+    const { width, height } = label;
+    let { left, bottom } = label;
+    for (const other of taken.toSorted((a, b) => b.bottom - a.bottom)) {
       const apart =
-        box.right + LABEL_GAP <= other.left ||
-        box.left >= other.right + LABEL_GAP ||
-        bottom - box.height >= other.bottom + LABEL_GAP ||
+        left + width + LABEL_GAP <= other.left ||
+        left >= other.right + LABEL_GAP ||
+        bottom - height >= other.bottom + LABEL_GAP ||
         bottom + LABEL_GAP <= other.top;
-      if (!apart) bottom = other.top - LABEL_GAP;
+      if (apart) continue;
+      const lifted = other.top - LABEL_GAP;
+      if (lifted - height >= highest) bottom = lifted;
+      else left = other.left - LABEL_GAP - width;
     }
-    placed.push({ left: box.left, right: box.right, top: bottom - box.height, bottom });
-    box.node.style.setProperty("--lift", `${box.bottom - bottom}px`);
+    taken.push({ left, right: left + width, top: bottom - height, bottom });
+    label.node.style.setProperty("--lift", `${label.bottom - bottom}px`);
+    label.node.style.setProperty("--shift", `${left + width / 2 - label.x}px`);
   }
 }
 
@@ -1032,7 +1049,7 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
   const spreadLabels = (art: HTMLDivElement | null) => {
     if (!art) return;
     const labels = [...art.querySelectorAll("[data-wrapped-crew-label]")];
-    return observeResize([art, ...labels], () => liftCrowdedLabels(art, labelSpots));
+    return observeResize([art, ...labels], () => spreadCrowdedLabels(art, flares));
   };
 
   return (
@@ -1040,8 +1057,8 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
       <SceneHeader
         title={
           <T>
-            <Line className="text-(--w-accent)">
-              <Var>{shortModelName(sender)}</Var>
+            <Line className="text-(--w-accent)" title={sender}>
+              <Var>{sender}</Var>
             </Line>
             <Line i={1}>called in backup.</Line>
           </T>
@@ -1055,38 +1072,40 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
             subagents to other models, more than any other model you used.
           </T>
         }
-      >
-        {others.length > 0 || unshown > 0 ? (
-          <div className="mt-7 flex flex-col items-start gap-2">
-            {others.slice(0, MAX_CHIPS).map((route, index) => (
-              <RouteChip
-                key={`${route.from}\0${route.to}`}
-                from={route.from}
-                to={route.to}
-                count={route.count}
-                i={6 + index}
-                number={number}
-                harness={harness}
-              />
-            ))}
-            {unshown > 0 ? (
-              <span
-                data-wrapped-in=""
-                style={vars({ "--i": 9 })}
-                className="text-sm text-(--w-muted)"
-              >
-                <T>
-                  +
-                  <Var>
-                    <Stat>{number.format(unshown)}</Stat>
-                  </Var>{" "}
-                  more routes
-                </T>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </SceneHeader>
+        pillsIn="column"
+        pills={
+          others.length > 0 || unshown > 0 ? (
+            <>
+              {others.slice(0, MAX_CHIPS).map((route, index) => (
+                <RouteChip
+                  key={`${route.from}\0${route.to}`}
+                  from={route.from}
+                  to={route.to}
+                  count={route.count}
+                  i={6 + index}
+                  number={number}
+                  harness={harness}
+                />
+              ))}
+              {unshown > 0 ? (
+                <span
+                  data-wrapped-in=""
+                  style={vars({ "--i": 9 })}
+                  className="text-sm text-(--w-muted)"
+                >
+                  <T>
+                    +
+                    <Var>
+                      <Stat>{number.format(unshown)}</Stat>
+                    </Var>{" "}
+                    more routes
+                  </T>
+                </span>
+              ) : null}
+            </>
+          ) : null
+        }
+      />
       {/* Holds the flares' place below the words when the slide stacks. */}
       <div
         aria-hidden="true"
@@ -1114,10 +1133,10 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
         >
           <MarkBadge model={sender} provider={harness(sender)} />
           <span
-            className="absolute top-[150%] left-1/2 -translate-x-1/2 text-sm font-bold whitespace-nowrap"
+            className="absolute top-[150%] left-1/2 max-w-[340%] -translate-x-1/2 truncate text-sm font-bold"
             style={{ color: mix(tintOf(sender), "#2a0610", 0.7) }}
           >
-            {shortModelName(sender)}
+            {sender}
           </span>
         </span>
         {flares.map((flare, index) => {
@@ -1147,11 +1166,12 @@ export function CrewScene({ stats, labels: { number } }: SceneProps) {
               className="absolute"
               style={{
                 ...at(label.x, label.y),
-                transform: "translate(-50%, calc(-100% - var(--lift, 0px)))",
+                transform:
+                  "translate(calc(-50% + var(--shift, 0px)), calc(-100% - var(--lift, 0px)))",
                 ...vars({ "--i": 8 + index }),
               }}
             >
-              <StatPill name={shortModelName(flare.model)} value={number.format(flare.count)} />
+              <StatPill name={flare.model} value={number.format(flare.count)} />
             </span>
           );
         })}
@@ -1325,15 +1345,9 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
     <SceneFrame>
       <SceneHeader
         size="hero"
-        className="@container"
         title={
           <>
-            <span
-              data-wrapped-size="mega"
-              data-wrapped-fit=""
-              style={vars({ "--chars": total.length })}
-              className="block text-(--w-accent)"
-            >
+            <span data-wrapped-size="mega" className="block text-(--w-accent)">
               <CountUp value={stats.costUsd} format={(value) => usd.format(value)} />
             </span>
             <Line i={4}>
@@ -1389,7 +1403,7 @@ export function MoneyScene({ stats, year, labels: { usd, number } }: SceneProps)
                     className="size-3.5 shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <Leader label={shortModelName(row.model)} value={usd.format(row.costUsd)} />
+                    <Leader label={row.model} value={usd.format(row.costUsd)} />
                   </div>
                 </div>
               ))}

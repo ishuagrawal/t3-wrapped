@@ -9,6 +9,7 @@ import { isCompatibleUsageContractVersion } from "@t3tools/shared/usageMerge";
 
 import type { EnvironmentUsageStatus } from "../../t3code/state/usage";
 import type { EnvironmentWrappedHistory } from "./history";
+import type { ModelList } from "./modelNames";
 import type { MachineThreads, WrappedThreadShell } from "./threads";
 
 /** What one machine last told Wrapped about a year, kept for when it isn't connected. */
@@ -24,6 +25,8 @@ export interface WrappedSnapshot {
   readonly complete: boolean;
   /** The machine's projects, which name and group its threads. */
   readonly projects: readonly EnvironmentProject[];
+  /** What its providers called their models; left out of copies saved before this was kept. */
+  readonly models?: readonly ModelList[];
 }
 
 /** Every machine's answers about one year, as the connections gave them. */
@@ -31,6 +34,7 @@ export interface MachineReads {
   readonly usage: readonly EnvironmentUsageStatus[];
   readonly history: readonly EnvironmentWrappedHistory[];
   readonly projects: readonly EnvironmentProject[];
+  readonly models: ReadonlyMap<EnvironmentId, readonly ModelList[]>;
 }
 
 /** The threads of one machine, and whether they are all of them. */
@@ -112,6 +116,7 @@ export function withSnapshots(
             ...reads.projects.filter(({ environmentId }) => !unreachable.has(environmentId)),
             ...used.flatMap(({ projects }) => projects),
           ],
+    models: [...[...reads.models.values()].flat(), ...used.flatMap(({ models }) => models ?? [])],
     /** When each machine read from a snapshot last reported, so nothing old passes for live. */
     cachedAt: new Map(used.map(({ environmentId, savedAt }) => [environmentId, savedAt])),
     /** The ones among them that should have answered. The others were disconnected on purpose. */
@@ -181,6 +186,7 @@ export function snapshotsToSave(
   return settledReads(reads).flatMap(({ usage, history, summary }): WrappedSnapshot[] => {
     const { environmentId, label } = usage;
     const last = saved.get(environmentId);
+    const models = reads.models.get(environmentId) ?? last?.models;
     if (last !== undefined) {
       if (last.complete && !history.complete) return [];
       const unchanged = last.usage === summary && last.complete === history.complete;
@@ -196,6 +202,7 @@ export function snapshotsToSave(
         threads: history.threads,
         complete: history.complete,
         projects: reads.projects.filter((project) => project.environmentId === environmentId),
+        ...(models === undefined ? {} : { models }),
       },
     ];
   });
