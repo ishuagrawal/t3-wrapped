@@ -372,6 +372,10 @@
   }
 }
 
+[data-wrapped-pills] {
+  position: relative;
+}
+
 /* Whatever there is more of, past either end, fades into the sky. */
 [data-wrapped-pills]:is([data-more-above], [data-more-below]) {
   --above: 0px;
