@@ -10,7 +10,7 @@ export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
 export const CloudSpeechProvider = Schema.Literals(["openai", "xai", "openrouter"]);
 export type CloudSpeechProvider = typeof CloudSpeechProvider.Type;
 
-export const CLOUD_SPEECH_PROVIDER_NAMES = {
+const CLOUD_SPEECH_PROVIDER_NAMES = {
   openai: "OpenAI",
   xai: "xAI",
   openrouter: "OpenRouter",
@@ -30,8 +30,8 @@ export const CloudSpeechModelId = Schema.String.check(
   Schema.isPattern(/^(?!openrouter\/)[a-z\d][a-z\d.-]*\/[a-z\d][a-z\d._-]*$/i),
 );
 export type CloudSpeechModelId = typeof CloudSpeechModelId.Type;
-export const CloudSpeechModel = Schema.Struct({ id: CloudSpeechModelId, name: Schema.String });
-export type CloudSpeechModel = typeof CloudSpeechModel.Type;
+const CloudSpeechModel = Schema.Struct({ id: CloudSpeechModelId, name: Schema.String });
+type CloudSpeechModel = typeof CloudSpeechModel.Type;
 export const CloudSpeechModels = Schema.Struct({ models: Schema.Array(CloudSpeechModel) });
 export type CloudSpeechModels = typeof CloudSpeechModels.Type;
 
@@ -72,8 +72,8 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
   }
 }
 
-export const SpeechModelId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160));
-export type SpeechModelId = typeof SpeechModelId.Type;
+const SpeechModelId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160));
+type SpeechModelId = typeof SpeechModelId.Type;
 
 const SpeechCustomWord = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(50));
 export const SpeechCustomWords = Schema.Array(
@@ -111,18 +111,18 @@ export const SpeechModelUnloadTimeout = Schema.Literals([
 ]);
 export type SpeechModelUnloadTimeout = typeof SpeechModelUnloadTimeout.Type;
 
-export const SpeechGpuDevice = Schema.Struct({ id: Schema.String, name: Schema.String });
+const SpeechGpuDevice = Schema.Struct({ id: Schema.String, name: Schema.String });
 
-export const SpeechBenchmarkTier = Schema.Literals(["cpu", "accelerated"]);
-export type SpeechBenchmarkTier = typeof SpeechBenchmarkTier.Type;
+const SpeechBenchmarkTier = Schema.Literals(["cpu", "accelerated"]);
+type SpeechBenchmarkTier = typeof SpeechBenchmarkTier.Type;
 
-export const EnvironmentSpeechModelState = Schema.Literals([
+const EnvironmentSpeechModelState = Schema.Literals([
   "downloadable",
   "downloading",
   "verifying",
   "installed",
 ]);
-export type EnvironmentSpeechModelState = typeof EnvironmentSpeechModelState.Type;
+type EnvironmentSpeechModelState = typeof EnvironmentSpeechModelState.Type;
 
 // A missing CPU field identifies a legacy server; null means a current catalog has no measurement.
 const SpeechBenchmarkTimes = Schema.Struct({
@@ -143,7 +143,7 @@ const SpeechBenchmarkWire = Schema.Struct({
   cpuSecondsPer30s: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 });
 
-export const EnvironmentSpeechModel = Schema.Struct({
+const EnvironmentSpeechModel = Schema.Struct({
   id: SpeechModelId,
   name: Schema.String,
   description: Schema.String,
@@ -189,7 +189,7 @@ export const EnvironmentSpeechModel = Schema.Struct({
   /** The file outside T3 Code's model folder this model is used from. */
   linkedFrom: Schema.optionalKey(Schema.String),
 });
-export type EnvironmentSpeechModel = typeof EnvironmentSpeechModel.Type;
+type EnvironmentSpeechModel = typeof EnvironmentSpeechModel.Type;
 
 export const EnvironmentSpeechModels = Schema.Struct({
   models: Schema.Array(EnvironmentSpeechModel),
@@ -209,8 +209,8 @@ export const EnvironmentSpeechModelLinkRequest = Schema.Struct({
   path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
 });
 
-export const EnvironmentSpeechState = Schema.Literals(["missing-model", "ready", "transcribing"]);
-export type EnvironmentSpeechState = typeof EnvironmentSpeechState.Type;
+const EnvironmentSpeechState = Schema.Literals(["missing-model", "ready", "transcribing"]);
+type EnvironmentSpeechState = typeof EnvironmentSpeechState.Type;
 
 const SupportedSpeechStatus = Schema.Struct({
   supported: Schema.Literal(true),
@@ -271,21 +271,21 @@ export const EnvironmentSpeechModelUnloadTimeoutRequest = Schema.Struct({
   timeout: SpeechModelUnloadTimeout,
 });
 
-export const SpeechPostProcessingPromptSettings = Schema.Struct({
+const SpeechPostProcessingPromptSettings = Schema.Struct({
   mode: Schema.Literals(["default", "custom"]),
   customInstructions: Schema.String.check(Schema.isMaxLength(10_000)),
 });
-export type SpeechPostProcessingPromptSettings = typeof SpeechPostProcessingPromptSettings.Type;
+type SpeechPostProcessingPromptSettings = typeof SpeechPostProcessingPromptSettings.Type;
 
 /** A word the person says to flag a spoken correction, such as "sorry" or "err". */
-export const SpeechCorrectionCue = Schema.String.check(Schema.isMaxLength(50));
+const SpeechCorrectionCue = Schema.String.check(Schema.isMaxLength(50));
 
-export const SpeechPostProcessingOptions = Schema.Struct({
+const SpeechPostProcessingOptions = Schema.Struct({
   speechCustomWords: SpeechCustomWords,
   speechPostProcessingPrompt: SpeechPostProcessingPromptSettings,
   speechCorrectionWord: Schema.optionalKey(SpeechCorrectionCue),
 });
-export type SpeechPostProcessingOptions = typeof SpeechPostProcessingOptions.Type;
+type SpeechPostProcessingOptions = typeof SpeechPostProcessingOptions.Type;
 
 export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
   options: SpeechPostProcessingOptions,

@@ -10,7 +10,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 
 /** Stable per-provider ids let sparse updates merge with full probes. */
-export const ServerProviderUsageWindow = Schema.Struct({
+const ServerProviderUsageWindow = Schema.Struct({
   id: TrimmedNonEmptyString,
   kind: Schema.Literals(["session", "weekly", "monthly", "other"]),
   label: TrimmedNonEmptyString,
@@ -21,19 +21,19 @@ export const ServerProviderUsageWindow = Schema.Struct({
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
 });
-export type ServerProviderUsageWindow = typeof ServerProviderUsageWindow.Type;
+type ServerProviderUsageWindow = typeof ServerProviderUsageWindow.Type;
 
 /** One kind of banked reset, such as Claude's weekly reset or its Fable-only reset. */
-export const ServerProviderResetCreditOption = Schema.Struct({
+const ServerProviderResetCreditOption = Schema.Struct({
   creditId: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
   description: TrimmedNonEmptyString,
   availableCount: NonNegativeInt,
   expiresAt: Schema.optional(IsoDateTime),
 });
-export type ServerProviderResetCreditOption = typeof ServerProviderResetCreditOption.Type;
+type ServerProviderResetCreditOption = typeof ServerProviderResetCreditOption.Type;
 
-export const ServerProviderResetCredits = Schema.Struct({
+const ServerProviderResetCredits = Schema.Struct({
   availableCount: NonNegativeInt,
   nextExpiresAt: Schema.optional(IsoDateTime),
   /** Pins hub redemption to the displayed credit, including retries from another client. */
@@ -41,7 +41,7 @@ export const ServerProviderResetCredits = Schema.Struct({
   /** Present when resets differ in what they refill; redeem one by its `creditId`. */
   options: Schema.optional(ForwardCompatibleArray(ServerProviderResetCreditOption)),
 });
-export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
+type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
 /** Clear bars for unavailable accounts; retain last good bars after a failed probe. */
 export const ServerProviderUsageLimits = Schema.Struct({
@@ -68,7 +68,7 @@ export const ServerProviderUsageLimits = Schema.Struct({
 });
 export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
 
-export const UsageLimitSourceAccount = Schema.Struct({
+const UsageLimitSourceAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   driver: ProviderDriverKind,
   email: Schema.optional(TrimmedNonEmptyString),
@@ -78,9 +78,9 @@ export const UsageLimitSourceAccount = Schema.Struct({
   models: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usageLimits: ServerProviderUsageLimits,
 });
-export type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
+type UsageLimitSourceAccount = typeof UsageLimitSourceAccount.Type;
 
-export const HttpQuotaAccount = Schema.Struct({
+const HttpQuotaAccount = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
   providerInstanceId: Schema.optional(ProviderInstanceId),
@@ -95,7 +95,7 @@ export const HttpQuotaAccount = Schema.Struct({
   ),
 });
 
-export const UsageLimitSourceSnapshot = Schema.Struct({
+const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
   kind: Schema.Literals(["cliproxy", "http"]),
   label: TrimmedNonEmptyString,
@@ -110,7 +110,7 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   error: Schema.optional(TrimmedNonEmptyString),
 });
-export type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;
+type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;
 
 export const UsageLimitSourceSnapshots = ForwardCompatibleArray(UsageLimitSourceSnapshot);
 export type UsageLimitSourceSnapshots = typeof UsageLimitSourceSnapshots.Type;

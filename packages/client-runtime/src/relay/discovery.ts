@@ -25,9 +25,9 @@ import { mapManagedRelayError } from "../connection/errors.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "../connection/model.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 
-export type RelayEnvironmentAvailability = "checking" | "online" | "offline" | "error";
+type RelayEnvironmentAvailability = "checking" | "online" | "offline" | "error";
 
-export interface RelayDiscoveredEnvironment {
+interface RelayDiscoveredEnvironment {
   readonly environment: RelayClientEnvironmentRecord;
   readonly availability: RelayEnvironmentAvailability;
   readonly status: Option.Option<RelayEnvironmentStatusResponse>;
@@ -51,7 +51,7 @@ export class RelayEnvironmentDiscovery extends Context.Service<
   }
 >()("@t3tools/client-runtime/relay/discovery/RelayEnvironmentDiscovery") {}
 
-export const EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE: RelayEnvironmentDiscoveryState = {
+const EMPTY_RELAY_ENVIRONMENT_DISCOVERY_STATE: RelayEnvironmentDiscoveryState = {
   environments: new Map(),
   listed: false,
   refreshing: false,

@@ -14,7 +14,7 @@ import type { WrappedSnapshot } from "../story/stats/snapshots";
  * What each computer last reported, kept in this browser so the story still has it once that
  * computer is disconnected or asleep. Reports only: nothing here can reach a computer.
  */
-export const DATABASE_NAME = "t3wrapped:snapshot-cache";
+const DATABASE_NAME = "t3wrapped:snapshot-cache";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "snapshots";
 
@@ -110,7 +110,7 @@ async function transact<A>(
   }
 }
 
-export const indexedDbSnapshotStore: SnapshotStore = {
+const indexedDbSnapshotStore: SnapshotStore = {
   readAll: () => transact("readonly", (store) => store.getAll()),
   put: async (environmentId, year, row) => {
     await transact("readwrite", (store) => store.put(row, [environmentId, year]));

@@ -20,7 +20,7 @@ import { TONES, type Tone } from "../tones";
  *
  * Pure pixel-buffer renderer (no DOM) so it runs off the main thread in a Web Worker.
  */
-export type Layout = "split" | "stack" | "center";
+type Layout = "split" | "stack" | "center";
 
 const OVERHANG_X = 0.14;
 const OVERHANG_Y = 0.08;

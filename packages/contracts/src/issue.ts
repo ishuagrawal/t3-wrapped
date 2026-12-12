@@ -8,11 +8,11 @@ import { IsoDateTime, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts"
  * the source control kind because the two sets are not the same: Bitbucket is a git host with no
  * tracker, and Linear is a tracker with no git host.
  */
-export const IssueTrackerKind = TrimmedNonEmptyString.check(
+const IssueTrackerKind = TrimmedNonEmptyString.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^[a-z][a-z0-9-]*$/),
 ).pipe(Schema.brand("IssueTrackerKind"));
-export type IssueTrackerKind = typeof IssueTrackerKind.Type;
+type IssueTrackerKind = typeof IssueTrackerKind.Type;
 
 /** Who created a thread ↔ issue link. */
 export const ThreadIssueLinkSource = Schema.Literals(["manual", "agent"]);

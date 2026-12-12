@@ -1,7 +1,7 @@
 import { EnvironmentId, ProjectId, type ScopedProjectRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-export class InvalidScopedProjectKeyError extends Schema.TaggedError<InvalidScopedProjectKeyError>()(
+class InvalidScopedProjectKeyError extends Schema.TaggedError<InvalidScopedProjectKeyError>()(
   "InvalidScopedProjectKeyError",
   {
     key: Schema.String,

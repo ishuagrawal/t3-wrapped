@@ -466,7 +466,7 @@ function modelBrand(model: string) {
  * palette: Antigravity's light blue against Meta's deeper one, Pi's amber block, and the
  * black-and-white brands told apart by shade and warmth (Grok Build keeps Cursor's warm paper).
  */
-export const HARNESS_TINTS = {
+const HARNESS_TINTS = {
   claude: "#d97757",
   codex: "#6b7080",
   antigravity: "#749bff",
@@ -478,7 +478,7 @@ export const HARNESS_TINTS = {
 } as const satisfies Record<UsageProviderKind, string>;
 
 /** The color for a model whose harness is unknown. */
-export const OTHER_TINT = "#b49bff";
+const OTHER_TINT = "#b49bff";
 
 /** The color of the art around a model's mark: its harness's, like the mark itself. */
 export const modelTint = (model: string, provider?: UsageProviderKind) => {

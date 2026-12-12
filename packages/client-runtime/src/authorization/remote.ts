@@ -178,7 +178,7 @@ const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
  * Its tickets are the unbound kind it always issued, so the bare path is the
  * right request there, not an error.
  */
-export const issueWebSocketTicketWithFallback = <E, R>(
+const issueWebSocketTicketWithFallback = <E, R>(
   use: AuthWebSocketTicketUse | undefined,
   issue: (
     use: AuthWebSocketTicketUse | undefined,
@@ -194,7 +194,7 @@ export const issueWebSocketTicketWithFallback = <E, R>(
         ),
       );
 
-export const issueRemoteWebSocketTicket = Effect.fn(
+const issueRemoteWebSocketTicket = Effect.fn(
   "clientRuntime.authorization.issueRemoteWebSocketTicket",
 )(function* (input: {
   readonly httpBaseUrl: string;
@@ -215,7 +215,7 @@ export const issueRemoteWebSocketTicket = Effect.fn(
   );
 });
 
-export const issueRemoteDpopWebSocketTicket = Effect.fn(
+const issueRemoteDpopWebSocketTicket = Effect.fn(
   "clientRuntime.authorization.issueRemoteDpopWebSocketTicket",
 )(function* <E = never>(input: {
   readonly httpBaseUrl: string;

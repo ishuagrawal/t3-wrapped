@@ -19,7 +19,7 @@ export function preferredPathSeparator(value: string): "/" | "\\" {
   return value.includes("\\") ? "\\" : "/";
 }
 
-export function findProjectByPath<T extends { workspaceRoot?: string; cwd?: string }>(
+function findProjectByPath<T extends { workspaceRoot?: string; cwd?: string }>(
   projects: ReadonlyArray<T>,
   candidatePath: string,
 ): T | undefined {

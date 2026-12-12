@@ -129,7 +129,7 @@ export function mergeShellSnapshotProjects(
   return { ...next, projects: unchanged ? previous.projects : projects };
 }
 
-export function applyShellStreamEvent(
+function applyShellStreamEvent(
   snapshot: OrchestrationV2ShellSnapshot,
   event: ShellStreamEvent,
 ): OrchestrationV2ShellSnapshot {

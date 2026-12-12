@@ -541,7 +541,7 @@ const packInks = (inks: PersonaInks): Inks => ({
   F2: packRgba(mix(inks.fg, inks.nebula, 0.45)),
 });
 
-export const personaSurface = (kind: Persona, inks: PersonaInks, res: number) =>
+const personaSurface = (kind: Persona, inks: PersonaInks, res: number) =>
   ditherPixels(`persona:${kind}:${res}:${Object.values(inks).join(":")}`, res, res, (pixels) => {
     const ink = packInks(inks);
     const body = placed(kind, EMBLEMS[kind].body);

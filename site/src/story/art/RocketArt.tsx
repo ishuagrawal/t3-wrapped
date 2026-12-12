@@ -112,7 +112,7 @@ export function tokenStages(
  * pill's own (`--label-gap`), as canvas units shrink with the slide and pills do not.
  */
 /** Each stage's height in canvas pixels; see `MIN_STAGE_PX`. Sums to the true total. */
-export function stageHeights(amounts: readonly number[], perUnit: number) {
+function stageHeights(amounts: readonly number[], perUnit: number) {
   const heights = amounts.map((amount) => amount * perUnit);
   const biggest = heights.indexOf(Math.max(...heights));
   const smallest = Math.min(...amounts.filter((_, index) => index !== biggest));

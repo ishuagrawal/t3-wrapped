@@ -18,7 +18,7 @@ import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
-export const COMPOSER_CONTEXT_KINDS = [
+const COMPOSER_CONTEXT_KINDS = [
   "image",
   "file",
   "terminal",
@@ -37,26 +37,26 @@ const CONTEXT_ID_PATTERN = /^[a-z0-9_-]+$/i;
 const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const KNOWN_KIND_PATTERN = new RegExp(`^(?!(?:${COMPOSER_CONTEXT_KINDS.join("|")})$)`);
 
-export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
-export const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
+const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200;
+const COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS = 64_000;
 const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
 const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
-export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
-export const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
-export const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
-export const COMPOSER_CONTEXT_PAGE_URL_MAX_CHARS = 2_048;
-export const COMPOSER_CONTEXT_PAGE_TITLE_MAX_CHARS = 2_048;
+const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
+const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
+const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
+const COMPOSER_CONTEXT_PAGE_URL_MAX_CHARS = 2_048;
+const COMPOSER_CONTEXT_PAGE_TITLE_MAX_CHARS = 2_048;
 
-export const ComposerContextId = TrimmedNonEmptyString.check(
+const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
   Schema.isPattern(CONTEXT_ID_PATTERN),
 ).pipe(Schema.brand("ComposerContextId"));
-export type ComposerContextId = typeof ComposerContextId.Type;
+type ComposerContextId = typeof ComposerContextId.Type;
 
-export const ComposerContextKind = TrimmedNonEmptyString.check(
+const ComposerContextKind = TrimmedNonEmptyString.check(
   Schema.isPattern(CONTEXT_KIND_PATTERN),
 );
-export type ComposerContextKind = typeof ComposerContextKind.Type;
+type ComposerContextKind = typeof ComposerContextKind.Type;
 
 // Duplicates the private ChatAttachmentId rules to avoid an orchestration.ts import cycle.
 const ContextAttachmentId = TrimmedNonEmptyString.check(
@@ -70,7 +70,7 @@ const NullableShortString = Schema.NullOr(ShortString);
 const PageUrl = BoundedString(COMPOSER_CONTEXT_PAGE_URL_MAX_CHARS);
 const PageTitle = Schema.NullOr(BoundedString(COMPOSER_CONTEXT_PAGE_TITLE_MAX_CHARS));
 
-export const PullRequestContextMetadata = Schema.Struct({
+const PullRequestContextMetadata = Schema.Struct({
   number: PositiveInt,
   title: ShortString,
   url: ShortString,
@@ -79,7 +79,7 @@ export const PullRequestContextMetadata = Schema.Struct({
   state: Schema.Literals(["open", "closed", "merged"]),
   isDraft: Schema.Boolean,
 });
-export type PullRequestContextMetadata = typeof PullRequestContextMetadata.Type;
+type PullRequestContextMetadata = typeof PullRequestContextMetadata.Type;
 
 const recordBase = {
   version: Schema.Literal(1),
@@ -94,22 +94,22 @@ const attachmentBinding = {
   sizeBytes: NonNegativeInt,
 } as const;
 
-export const ImageContextRecord = Schema.Struct({
+const ImageContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("image"),
   ...attachmentBinding,
   source: Schema.optional(SnapShotSource),
 });
-export type ImageContextRecord = typeof ImageContextRecord.Type;
+type ImageContextRecord = typeof ImageContextRecord.Type;
 
-export const FileContextRecord = Schema.Struct({
+const FileContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("file"),
   ...attachmentBinding,
 });
-export type FileContextRecord = typeof FileContextRecord.Type;
+type FileContextRecord = typeof FileContextRecord.Type;
 
-export const TerminalContextRecord = Schema.Struct({
+const TerminalContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("terminal"),
   terminalId: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
@@ -118,17 +118,17 @@ export const TerminalContextRecord = Schema.Struct({
   lineEnd: NonNegativeInt,
   text: BoundedString(COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS),
 }).check(Schema.makeFilter((record) => record.lineEnd >= record.lineStart));
-export type TerminalContextRecord = typeof TerminalContextRecord.Type;
+type TerminalContextRecord = typeof TerminalContextRecord.Type;
 
-export const ElementContextSource = Schema.Struct({
+const ElementContextSource = Schema.Struct({
   functionName: NullableShortString,
   fileName: NullableShortString,
   lineNumber: Schema.NullOr(NonNegativeInt),
   columnNumber: Schema.NullOr(NonNegativeInt),
 });
-export type ElementContextSource = typeof ElementContextSource.Type;
+type ElementContextSource = typeof ElementContextSource.Type;
 
-export const ElementContextDetails = Schema.Struct({
+const ElementContextDetails = Schema.Struct({
   pageUrl: PageUrl,
   pageTitle: PageTitle,
   tagName: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
@@ -138,17 +138,17 @@ export const ElementContextDetails = Schema.Struct({
   source: Schema.NullOr(ElementContextSource),
   styles: BoundedString(COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS),
 });
-export type ElementContextDetails = typeof ElementContextDetails.Type;
+type ElementContextDetails = typeof ElementContextDetails.Type;
 
-export const ElementContextRecord = Schema.Struct({
+const ElementContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("element"),
   ...ElementContextDetails.fields,
 });
-export type ElementContextRecord = typeof ElementContextRecord.Type;
+type ElementContextRecord = typeof ElementContextRecord.Type;
 
 // `optionalKey` rejects explicit undefined within one record, so only that record is dropped.
-export const PreviewAnnotationContextRecord = Schema.Struct({
+const PreviewAnnotationContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("preview-annotation"),
   annotationId: ShortString,
@@ -174,9 +174,9 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
   ),
   screenshotContextId: Schema.optionalKey(ComposerContextId),
 });
-export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextRecord.Type;
+type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextRecord.Type;
 
-export const ReviewCommentContextRecord = Schema.Struct({
+const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("review-comment"),
   sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
@@ -190,48 +190,48 @@ export const ReviewCommentContextRecord = Schema.Struct({
   fenceLanguage: Schema.optionalKey(BoundedString(64)),
   pullRequest: Schema.optionalKey(PullRequestContextMetadata),
 }).check(Schema.makeFilter((record) => record.endIndex >= record.startIndex));
-export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
+type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
 
-export const MentionContextRecord = Schema.Struct({
+const MentionContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("mention"),
   path: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
 });
-export type MentionContextRecord = typeof MentionContextRecord.Type;
+type MentionContextRecord = typeof MentionContextRecord.Type;
 
-export const SkillContextRecord = Schema.Struct({
+const SkillContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("skill"),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
 });
-export type SkillContextRecord = typeof SkillContextRecord.Type;
+type SkillContextRecord = typeof SkillContextRecord.Type;
 
-export const ThreadContextRecord = Schema.Struct({
+const ThreadContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("thread"),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: ContextLabel,
 });
-export type ThreadContextRecord = typeof ThreadContextRecord.Type;
+type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
 /**
  * One of the user's machines (a T3 Code environment), mentioned so the agent
  * links it or works there. Only identity travels: the agent links it by id,
  * and the user's client supplies its addresses.
  */
-export const EnvironmentContextRecord = Schema.Struct({
+const EnvironmentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("environment"),
   environmentId: EnvironmentId,
 });
-export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
+type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
 
 /**
  * An earlier assistant response the user is replying to. Only its identity and opening travel:
  * the agent rereads the rest by item id, so a reply costs the same however long the response is.
  */
-export const ResponseContextRecord = Schema.Struct({
+const ResponseContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("response"),
   /** Where the response is and how it starts, as the reader saw it. */
@@ -249,12 +249,12 @@ export const ResponseContextRecord = Schema.Struct({
     ).check(Schema.isMaxLength(20)),
   ),
 });
-export type ResponseContextRecord = typeof ResponseContextRecord.Type;
+type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
-export const UnknownContextRecord = Schema.Struct({
+const UnknownContextRecord = Schema.Struct({
   ...recordBase,
   kind: ComposerContextKind.check(Schema.isPattern(KNOWN_KIND_PATTERN)),
   payload: Schema.Unknown.check(
@@ -269,9 +269,9 @@ export const UnknownContextRecord = Schema.Struct({
     }),
   ),
 });
-export type UnknownContextRecord = typeof UnknownContextRecord.Type;
+type UnknownContextRecord = typeof UnknownContextRecord.Type;
 
-export const KnownComposerContextRecord = Schema.Union([
+const KnownComposerContextRecord = Schema.Union([
   ImageContextRecord,
   FileContextRecord,
   TerminalContextRecord,
@@ -284,29 +284,29 @@ export const KnownComposerContextRecord = Schema.Union([
   EnvironmentContextRecord,
   ResponseContextRecord,
 ]);
-export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
+type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 
-export const ComposerContextRecord = Schema.Union([
+const ComposerContextRecord = Schema.Union([
   ...KnownComposerContextRecord.members,
   UnknownContextRecord,
 ]);
-export type ComposerContextRecord = typeof ComposerContextRecord.Type;
+type ComposerContextRecord = typeof ComposerContextRecord.Type;
 
-export const COMPOSER_CONTEXT_MAX_RECORDS = 200;
+const COMPOSER_CONTEXT_MAX_RECORDS = 200;
 const COMPOSER_CONTEXT_MAX_SERIALIZED_CHARS = 16_000_000;
 
 /**
  * Marks a user message as a guest's, sent by the owner. The message `text` keeps the attributed
  * form the agent reads; clients show `text` here with `name` beside it. Only the server sets it.
  */
-export const GuestMessageAttribution = Schema.Struct({
+const GuestMessageAttribution = Schema.Struct({
   guestMessageId: GuestMessageId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(GUEST_NAME_MAX_LENGTH)),
   text: Schema.String.check(Schema.isMaxLength(GUEST_MESSAGE_MAX_LENGTH)),
   /** The link the guest used. Only that link's guest may load the message's files. */
   shareId: Schema.optional(GuestShareId),
 });
-export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
+type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({

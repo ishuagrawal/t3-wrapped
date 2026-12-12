@@ -14,13 +14,6 @@ function toPascalName(name: string): string {
     .join("");
 }
 
-// Lucide digit names can differ from this inverse; both forms resolve through toPascalName.
-function toKebabName(pascalName: string): string {
-  return (pascalName.match(/[A-Z][a-z]*|[0-9]+[a-z]*/g) ?? []).join("-").toLowerCase();
-}
-
-export const lucideIconNames: ReadonlyArray<string> = Object.keys(Lucide.icons).map(toKebabName);
-
 export function lucideIconByName(name: string): LucideIcon | undefined {
   const icon = lucideExports[toPascalName(name)];
   return iconComponents.has(icon) ? (icon as LucideIcon) : undefined;

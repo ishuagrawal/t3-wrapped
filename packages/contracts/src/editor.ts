@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-export const EditorLaunchStyle = Schema.Literals(["direct-path", "goto", "line-column"]);
-export type EditorLaunchStyle = typeof EditorLaunchStyle.Type;
+const EditorLaunchStyle = Schema.Literals(["direct-path", "goto", "line-column"]);
+type EditorLaunchStyle = typeof EditorLaunchStyle.Type;
 
 type EditorDefinition = {
   readonly id: string;
@@ -14,7 +14,7 @@ type EditorDefinition = {
   readonly jetbrainsProductCode?: string;
 };
 
-export const EDITORS = [
+const EDITORS = [
   {
     id: "cursor",
     label: "Cursor",
@@ -155,8 +155,8 @@ export type EditorId = typeof EditorId.Type;
 export const FileManagerRevealKind = Schema.Literals(["finder", "file-explorer", "files"]);
 export type FileManagerRevealKind = typeof FileManagerRevealKind.Type;
 
-export const RemoteOpenTargetKind = Schema.Literals(["tailscale", "mdns"]);
-export type RemoteOpenTargetKind = typeof RemoteOpenTargetKind.Type;
+const RemoteOpenTargetKind = Schema.Literals(["tailscale", "mdns"]);
+type RemoteOpenTargetKind = typeof RemoteOpenTargetKind.Type;
 
 export const RemoteOpenTarget = Schema.Struct({
   kind: RemoteOpenTargetKind,

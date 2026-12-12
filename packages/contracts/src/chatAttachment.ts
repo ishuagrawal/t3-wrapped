@@ -3,21 +3,21 @@ import * as Schema from "effect/Schema";
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 100;
-export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 * 1024 * 1024;
+const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 
-export const ChatAttachmentId = TrimmedNonEmptyString.check(
+const ChatAttachmentId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CHAT_ATTACHMENT_ID_MAX_CHARS),
   Schema.isPattern(/^[a-z0-9_-]+$/i),
 );
-export type ChatAttachmentId = typeof ChatAttachmentId.Type;
+type ChatAttachmentId = typeof ChatAttachmentId.Type;
 
-export const SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS = 32_000;
-export const SNAP_SHOT_ACCESSIBILITY_MAX_NODES = 10_000;
-export const SNAP_SHOT_ACCESSIBILITY_MAX_SERIALIZED_CHARS = 32_000;
+const SNAP_SHOT_ACCESSIBLE_TEXT_MAX_CHARS = 32_000;
+const SNAP_SHOT_ACCESSIBILITY_MAX_NODES = 10_000;
+const SNAP_SHOT_ACCESSIBILITY_MAX_SERIALIZED_CHARS = 32_000;
 
 const SnapShotAccessibilityBounds = Schema.Struct({
   x: NonNegativeInt,
@@ -38,7 +38,7 @@ const SnapShotAccessibilityState = Schema.Struct({
   visible: Schema.optional(Schema.Boolean),
 });
 
-export interface SnapShotAccessibilityNode {
+interface SnapShotAccessibilityNode {
   readonly role: string;
   readonly name?: string;
   readonly value?: string;
@@ -49,7 +49,7 @@ export interface SnapShotAccessibilityNode {
   readonly children: Array<SnapShotAccessibilityNode>;
 }
 
-export const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
+const SnapShotAccessibilityNode: Schema.Codec<SnapShotAccessibilityNode> = Schema.Struct({
   role: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
   value: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8_000))),
@@ -83,7 +83,7 @@ const SnapShotAccessibilityWire = Schema.Union([
   }),
 ]);
 
-export const SnapShotAccessibility = SnapShotAccessibilityWire.check(
+const SnapShotAccessibility = SnapShotAccessibilityWire.check(
   Schema.makeFilter((accessibility: typeof SnapShotAccessibilityWire.Type) => {
     if (accessibility.format === "flat-text") return undefined;
     let nodes = 0;
@@ -102,7 +102,7 @@ export const SnapShotAccessibility = SnapShotAccessibilityWire.check(
     );
   }),
 );
-export type SnapShotAccessibility = typeof SnapShotAccessibility.Type;
+type SnapShotAccessibility = typeof SnapShotAccessibility.Type;
 
 export const SnapShotSource = Schema.Struct({
   kind: Schema.Literal("snap-shot"),
@@ -133,8 +133,8 @@ export const ChatImageAttachment = Schema.Struct({
 });
 export type ChatImageAttachment = typeof ChatImageAttachment.Type;
 
-export const PastedTextAttachmentSource = Schema.TaggedStruct("pasted-text", {});
-export type PastedTextAttachmentSource = typeof PastedTextAttachmentSource.Type;
+const PastedTextAttachmentSource = Schema.TaggedStruct("pasted-text", {});
+type PastedTextAttachmentSource = typeof PastedTextAttachmentSource.Type;
 
 export const ChatFileAttachment = Schema.Struct({
   type: Schema.Literal("file"),
@@ -151,7 +151,7 @@ export const ChatFileAttachment = Schema.Struct({
 export type ChatFileAttachment = typeof ChatFileAttachment.Type;
 
 /** Accepts unknown attachment types for older readers; malformed known types must fail their own schema. */
-export const ChatUnknownAttachment = Schema.Struct({
+const ChatUnknownAttachment = Schema.Struct({
   type: TrimmedNonEmptyString.check(
     Schema.isMaxLength(50),
     Schema.isPattern(/^(?!(?:image|file)$)/),
@@ -161,7 +161,7 @@ export const ChatUnknownAttachment = Schema.Struct({
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   sizeBytes: NonNegativeInt,
 });
-export type ChatUnknownAttachment = typeof ChatUnknownAttachment.Type;
+type ChatUnknownAttachment = typeof ChatUnknownAttachment.Type;
 
 export const ChatAttachment = Schema.Union([
   ChatImageAttachment,
