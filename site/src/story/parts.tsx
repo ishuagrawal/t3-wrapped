@@ -172,9 +172,12 @@ export function watchScrollEdges(
   onScrollable?: (scrollable: boolean) => void,
 ) {
   if (!scroller) return;
+  // The merge card slides in from below. Measure its wrapper without transforms or trailing padding.
+  const content = scroller.querySelector<HTMLElement>(":scope > [data-wrapped-pill-content]");
   const read = () => {
-    const { scrollTop, scrollHeight, clientHeight } = scroller;
-    const below = scrollHeight - clientHeight - scrollTop;
+    const { scrollTop, clientHeight } = scroller;
+    const bottom = content ? content.offsetTop + content.offsetHeight : scroller.scrollHeight;
+    const below = bottom - clientHeight - scrollTop;
     onScrollable?.(scrollTop > 1 || below > 1);
     scroller.toggleAttribute("data-more-above", scrollTop > 1);
     scroller.toggleAttribute("data-more-below", below > 1);
@@ -203,7 +206,7 @@ function MorePills() {
         pills?.scrollBy({ top: pills.clientHeight / 2 })
       }
     >
-      <T>More</T>
+      <T>Scroll for more</T>
       <ChevronDownIcon aria-hidden="true" className="size-4" />
     </button>
   );
@@ -249,7 +252,7 @@ export function SceneHeader({
         ) : null}
         {pills || more ? (
           <div ref={watchPills} data-wrapped-pills="" role="group" aria-label={gt`Details`}>
-            <div>
+            <div data-wrapped-pill-content="">
               {pills ? (
                 <div
                   className={cn(
