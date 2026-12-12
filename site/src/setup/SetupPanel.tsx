@@ -231,7 +231,7 @@ async function awaitNetworkPermission(host: string) {
  * The one reassurance under the call to action: where the data goes, said plainly enough to check.
  * Spans only, since on the connected cover it sits inside the scene's footnote paragraph.
  */
-export function WrappedSiteNote({
+function WrappedSiteNote({
   computers = 1,
   live = true,
   className,

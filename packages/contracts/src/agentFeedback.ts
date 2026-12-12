@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-export const AgentFeedbackKind = Schema.Literals([
+const AgentFeedbackKind = Schema.Literals([
   "bug",
   "confusing",
   "missing_capability",

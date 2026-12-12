@@ -221,14 +221,14 @@ function shippedStats(threads: readonly WrappedThreadInput[], year: number) {
   };
 }
 
-export interface WrappedMoment {
+interface WrappedMoment {
   readonly title: string;
   readonly at: string;
   readonly project: string;
 }
 
 /** Provider commands and placeholders make poor keepsakes; they read as no title at all. */
-export function keepsakeTitle(title: string) {
+function keepsakeTitle(title: string) {
   const text = title
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")

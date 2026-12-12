@@ -31,7 +31,7 @@ Tests sit next to the code they cover. In `site/src`, `~/` means `t3code/`.
 `t3code/` and T3 Code's packages were extracted from the T3 Code monorepo (branch
 `feat/wrapped-site`, commit `a2ad4a137a`) and keep its layout, so they can still be compared with
 it. They hold only what Wrapped uses: it reads, and never changes anything on a computer. Every
-dependency is pinned to the version the monorepo used, and `patches/` carries its patch to `effect`.
+dependency is pinned to the version the monorepo used.
 
 ## Commands
 

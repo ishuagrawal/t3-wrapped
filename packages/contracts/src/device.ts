@@ -4,15 +4,15 @@ import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { SettingsSecretValue } from "./settingsSecretValue.ts";
 
-export const DeviceHostId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
-export type DeviceHostId = typeof DeviceHostId.Type;
+const DeviceHostId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+type DeviceHostId = typeof DeviceHostId.Type;
 
 const ConfiguredDeviceHostId = DeviceHostId.check(
   Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
   Schema.makeFilter((id) => id !== "local" || "The local host id is reserved."),
 );
 
-export const SshDeviceHostConfig = Schema.Struct({
+const SshDeviceHostConfig = Schema.Struct({
   // Hosts saved before Expo hosts existed carry no kind.
   kind: Schema.Literal("ssh").pipe(Schema.withDecodingDefaultKey(Effect.succeed("ssh" as const))),
   id: ConfiguredDeviceHostId,
@@ -21,13 +21,13 @@ export const SshDeviceHostConfig = Schema.Struct({
   identityFile: Schema.optional(TrimmedNonEmptyString),
   port: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
 });
-export type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
+type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
 
 /**
  * Cloud simulators from Expo Simulators. Sessions bill the Expo account until
  * they stop, so every one is bounded. The Expo credential is not stored here.
  */
-export const EasDeviceHostConfig = Schema.Struct({
+const EasDeviceHostConfig = Schema.Struct({
   kind: Schema.Literal("eas"),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
@@ -60,13 +60,13 @@ export const EasDeviceHostConfig = Schema.Struct({
       "Idle minutes must be smaller than session minutes.",
   ),
 );
-export type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
+type EasDeviceHostConfig = typeof EasDeviceHostConfig.Type;
 
 /**
  * Alpha: devices leased from a Simlock gateway (https://incubator.callstack.com/simlock).
  * T3 never installs Simlock; the gateway and its workers are the user's own.
  */
-export const SimlockDeviceHostConfig = Schema.Struct({
+const SimlockDeviceHostConfig = Schema.Struct({
   kind: Schema.Literal("simlock"),
   id: ConfiguredDeviceHostId,
   label: TrimmedNonEmptyString,
@@ -88,7 +88,7 @@ export const SimlockDeviceHostConfig = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed(60)),
   ),
 });
-export type SimlockDeviceHostConfig = typeof SimlockDeviceHostConfig.Type;
+type SimlockDeviceHostConfig = typeof SimlockDeviceHostConfig.Type;
 
 const uniqueHostIds = Schema.makeFilter(
   (hosts: ReadonlyArray<{ readonly id: string }>) =>

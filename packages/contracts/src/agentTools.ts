@@ -26,21 +26,21 @@ const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   "t3-code-direct",
 ]);
 
-export const McpServerName = TrimmedNonEmptyString.check(
+const McpServerName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(MCP_SERVER_NAME_MAX_CHARS),
   Schema.isPattern(MCP_SERVER_NAME_PATTERN),
   Schema.makeFilter((name: string) =>
     RESERVED_MCP_SERVER_NAMES.has(name) ? `"${name}" is reserved for T3 Code.` : true,
   ),
 );
-export type McpServerName = typeof McpServerName.Type;
+type McpServerName = typeof McpServerName.Type;
 
 /**
  * An environment variable or HTTP header. A `sensitive` value moves to the secret store;
  * clients see it empty with `valueRedacted`, and sending that back keeps it. After a rename
  * the client sends `storedAs`, the names it was saved under, so the save moves the secret.
  */
-export const McpServerVariable = Schema.Struct({
+const McpServerVariable = Schema.Struct({
   name: TrimmedNonEmptyString,
   value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sensitive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -49,21 +49,21 @@ export const McpServerVariable = Schema.Struct({
     Schema.Struct({ server: TrimmedNonEmptyString, variable: TrimmedNonEmptyString }),
   ),
 });
-export type McpServerVariable = typeof McpServerVariable.Type;
+type McpServerVariable = typeof McpServerVariable.Type;
 
-export const McpStdioTransport = Schema.Struct({
+const McpStdioTransport = Schema.Struct({
   type: Schema.Literal("stdio"),
   command: TrimmedNonEmptyString,
   args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   env: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
-export type McpStdioTransport = typeof McpStdioTransport.Type;
+type McpStdioTransport = typeof McpStdioTransport.Type;
 
 /**
  * A client the user registered with the server's OAuth provider, for servers such as Google's
  * that don't let a client register itself. Its secret is kept like a variable's value.
  */
-export const McpServerOAuth = Schema.Struct({
+const McpServerOAuth = Schema.Struct({
   clientId: TrimmedNonEmptyString,
   clientSecret: Schema.optionalKey(
     Schema.Struct({
@@ -75,35 +75,35 @@ export const McpServerOAuth = Schema.Struct({
     }),
   ),
 });
-export type McpServerOAuth = typeof McpServerOAuth.Type;
+type McpServerOAuth = typeof McpServerOAuth.Type;
 
-export const McpHttpTransport = Schema.Struct({
+const McpHttpTransport = Schema.Struct({
   type: Schema.Literal("http"),
   url: TrimmedNonEmptyString,
   headers: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   oauth: Schema.optionalKey(McpServerOAuth),
 });
-export type McpHttpTransport = typeof McpHttpTransport.Type;
+type McpHttpTransport = typeof McpHttpTransport.Type;
 
-export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransport]);
-export type McpServerTransport = typeof McpServerTransport.Type;
+const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransport]);
+type McpServerTransport = typeof McpServerTransport.Type;
 
-export const McpServerConfig = Schema.Struct({
+const McpServerConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
 });
-export type McpServerConfig = typeof McpServerConfig.Type;
+type McpServerConfig = typeof McpServerConfig.Type;
 
 /**
  * One server in a project's overrides. With a transport it adds a server to
  * the project, or replaces the environment's server of the same name. Without
  * one it only switches the inherited server on or off for the project.
  */
-export const McpServerProjectOverride = Schema.Struct({
+const McpServerProjectOverride = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: Schema.optionalKey(McpServerTransport),
 });
-export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
+type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
 
 export const McpServers = Schema.Record(McpServerName, McpServerConfig);
 export type McpServers = typeof McpServers.Type;

@@ -268,9 +268,3 @@ export const sphere = (cx: number, cy: number, radius: number, lx = -0.55, ly = 
     return Math.max(0, Math.min(1, 0.06 + light * 0.98));
   };
 };
-
-/** A straight ramp from 0 at one edge to 1 at the other. */
-export const ramp =
-  (length: number, vertical = true, from = 0, to = 1): Field =>
-  (x, y) =>
-    from + ((vertical ? y : x) / length) * (to - from);

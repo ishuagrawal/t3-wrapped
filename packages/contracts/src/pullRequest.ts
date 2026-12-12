@@ -31,7 +31,7 @@ export const PullRequestMergeMethod = Schema.Literals([
 ]);
 export type PullRequestMergeMethod = typeof PullRequestMergeMethod.Type;
 
-export const PullRequestAction = Schema.Literals([
+const PullRequestAction = Schema.Literals([
   "merge",
   "ready",
   "draft",
@@ -44,7 +44,7 @@ export const PullRequestAction = Schema.Literals([
   "revert",
   "approve-workflows",
 ]);
-export type PullRequestAction = typeof PullRequestAction.Type;
+type PullRequestAction = typeof PullRequestAction.Type;
 
 export const PullRequestActor = Schema.Struct({
   isBot: Schema.optional(Schema.Boolean),
@@ -54,26 +54,26 @@ export const PullRequestActor = Schema.Struct({
 });
 export type PullRequestActor = typeof PullRequestActor.Type;
 
-export const PullRequestLabel = Schema.Struct({
+const PullRequestLabel = Schema.Struct({
   name: TrimmedNonEmptyString,
   color: Schema.NullOr(Schema.String),
   description: Schema.optional(Schema.NullOr(Schema.String)),
 });
-export type PullRequestLabel = typeof PullRequestLabel.Type;
+type PullRequestLabel = typeof PullRequestLabel.Type;
 
-export const PullRequestStackMembership = Schema.Struct({
+const PullRequestStackMembership = Schema.Struct({
   number: PositiveInt,
   position: PositiveInt,
   size: PositiveInt,
   base: GitRefName,
 });
-export type PullRequestStackMembership = typeof PullRequestStackMembership.Type;
+type PullRequestStackMembership = typeof PullRequestStackMembership.Type;
 
 /** Who can read a pull request on a host that can hide one in a public repository. */
-export const PullRequestVisibility = Schema.Literals(["public", "private"]);
-export type PullRequestVisibility = typeof PullRequestVisibility.Type;
+const PullRequestVisibility = Schema.Literals(["public", "private"]);
+type PullRequestVisibility = typeof PullRequestVisibility.Type;
 
-export const PullRequestListEntry = Schema.Struct({
+const PullRequestListEntry = Schema.Struct({
   stack: Schema.optional(PullRequestStackMembership),
   provider: SourceControlProviderKind,
   host: TrimmedNonEmptyString,
@@ -103,15 +103,15 @@ export const PullRequestListEntry = Schema.Struct({
   /** Absent where the host has no private pull requests or names no visibility. */
   visibility: Schema.optional(PullRequestVisibility),
 });
-export type PullRequestListEntry = typeof PullRequestListEntry.Type;
+type PullRequestListEntry = typeof PullRequestListEntry.Type;
 
-export const PullRequestListCursors = Schema.Record(
+const PullRequestListCursors = Schema.Record(
   TrimmedNonEmptyString,
   TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
 );
-export type PullRequestListCursors = typeof PullRequestListCursors.Type;
+type PullRequestListCursors = typeof PullRequestListCursors.Type;
 
-export const PullRequestProviderSummary = Schema.Struct({
+const PullRequestProviderSummary = Schema.Struct({
   host: TrimmedNonEmptyString,
   kind: SourceControlProviderKind,
   searchesOnHost: Schema.Boolean,
@@ -122,16 +122,16 @@ export const PullRequestProviderSummary = Schema.Struct({
   configured: Schema.Boolean,
   detail: Schema.NullOr(TrimmedNonEmptyString),
 });
-export type PullRequestProviderSummary = typeof PullRequestProviderSummary.Type;
+type PullRequestProviderSummary = typeof PullRequestProviderSummary.Type;
 
-export const PullRequestListProjectError = Schema.Struct({
+const PullRequestListProjectError = Schema.Struct({
   projectId: ProjectId,
   projectTitle: TrimmedNonEmptyString,
   message: TrimmedNonEmptyString,
 });
-export type PullRequestListProjectError = typeof PullRequestListProjectError.Type;
+type PullRequestListProjectError = typeof PullRequestListProjectError.Type;
 
-export const PullRequestListResult = Schema.Struct({
+const PullRequestListResult = Schema.Struct({
   /** Unreadable hosts are absent; JSON codecs reject optional record values. */
   viewers: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString),
   providers: Schema.Array(PullRequestProviderSummary),
@@ -141,9 +141,9 @@ export const PullRequestListResult = Schema.Struct({
   truncated: Schema.Boolean,
   nextCursors: PullRequestListCursors,
 });
-export type PullRequestListResult = typeof PullRequestListResult.Type;
+type PullRequestListResult = typeof PullRequestListResult.Type;
 
-export const PullRequestRef = Schema.Struct({
+const PullRequestRef = Schema.Struct({
   projectId: ProjectId,
   host: Schema.optional(TrimmedNonEmptyString),
   expectedAccountId: Schema.optional(TrimmedNonEmptyString),
@@ -151,7 +151,7 @@ export const PullRequestRef = Schema.Struct({
   repository: TrimmedNonEmptyString,
   number: PositiveInt,
 });
-export type PullRequestRef = typeof PullRequestRef.Type;
+type PullRequestRef = typeof PullRequestRef.Type;
 
 /** GitHub refuses diffs past 300 files, so callers must page large changes. */
 export const PullRequestDiffInput = Schema.Struct({
@@ -163,12 +163,12 @@ export const PullRequestDiffInput = Schema.Struct({
 });
 export type PullRequestDiffInput = typeof PullRequestDiffInput.Type;
 
-export const PullRequestOmittedFileStat = Schema.Struct({
+const PullRequestOmittedFileStat = Schema.Struct({
   path: Schema.NonEmptyString,
   additions: Schema.Number,
   deletions: Schema.Number,
 });
-export type PullRequestOmittedFileStat = typeof PullRequestOmittedFileStat.Type;
+type PullRequestOmittedFileStat = typeof PullRequestOmittedFileStat.Type;
 
 export const PullRequestDiffResult = Schema.Struct({
   patch: Schema.String,
@@ -185,13 +185,13 @@ export type PullRequestDiffResult = typeof PullRequestDiffResult.Type;
  * The names keep their `cli-` prefix for wire compatibility; for a host read with a credential
  * rather than a tool they mean "no credential" and "a refused credential".
  */
-export const PullRequestUnavailableReason = Schema.Literals([
+const PullRequestUnavailableReason = Schema.Literals([
   "cli-missing",
   "cli-unauthenticated",
   "provider-unsupported",
   "repository-without-project",
 ]);
-export type PullRequestUnavailableReason = typeof PullRequestUnavailableReason.Type;
+type PullRequestUnavailableReason = typeof PullRequestUnavailableReason.Type;
 
 export class PullRequestUnavailableError extends Schema.TaggedError<PullRequestUnavailableError>()(
   "PullRequestUnavailableError",

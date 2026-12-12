@@ -9,7 +9,7 @@ export interface ProviderIcon {
   }>;
 }
 
-export interface ProviderIconGradient {
+interface ProviderIconGradient {
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;

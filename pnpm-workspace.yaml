@@ -13,9 +13,6 @@ overrides:
   "@tailwindcss/vite": 4.3.3
   lightningcss: 1.33.0
 
-patchedDependencies:
-  "effect@4.1.6": patches/effect@4.1.6.patch
-
 peerDependencyRules:
   allowAny:
     - typescript

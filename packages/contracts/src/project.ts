@@ -5,7 +5,7 @@ import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { CommandId, ForwardCompatibleUnion, isUnknownUnionMember, IsoDateTime, ProjectId, TrimmedNonEmptyString, type UnknownUnionMember } from "./baseSchemas.ts";
 
-export const ProjectScriptIcon = Schema.Literals([
+const ProjectScriptIcon = Schema.Literals([
   "play",
   "test",
   "lint",
@@ -13,7 +13,7 @@ export const ProjectScriptIcon = Schema.Literals([
   "build",
   "debug",
 ]);
-export type ProjectScriptIcon = typeof ProjectScriptIcon.Type;
+type ProjectScriptIcon = typeof ProjectScriptIcon.Type;
 
 export const ProjectScript = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -35,7 +35,7 @@ export const PROJECT_TRACKED_FOLDERS_MAX = 128;
  * A folder the project works in besides its home folder. Paths are absolute and only mean
  * something on the project's own environment. Git folders get their own history and review.
  */
-export const ProjectTrackedFolder = Schema.Struct({
+const ProjectTrackedFolder = Schema.Struct({
   path: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   /**
@@ -44,10 +44,10 @@ export const ProjectTrackedFolder = Schema.Struct({
    */
   discovered: Schema.optional(Schema.Boolean),
 });
-export type ProjectTrackedFolder = typeof ProjectTrackedFolder.Type;
+type ProjectTrackedFolder = typeof ProjectTrackedFolder.Type;
 
 /** The folders a caller adds to a project. Which repositories sit inside it is the server's to say. */
-export const ProjectAddedFolders = Schema.Array(
+const ProjectAddedFolders = Schema.Array(
   ProjectTrackedFolder.mapFields(Struct.omit(["discovered"])),
 ).check(Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX));
 
@@ -55,7 +55,7 @@ export const ProjectTrackedFolders = Schema.Array(ProjectTrackedFolder).check(
   Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX),
 );
 
-export const ProjectIconColor = Schema.Literals([
+const ProjectIconColor = Schema.Literals([
   "gray",
   "red",
   "orange",
@@ -75,7 +75,7 @@ export const ProjectIconColor = Schema.Literals([
   "pink",
   "rose",
 ]);
-export type ProjectIconColor = typeof ProjectIconColor.Type;
+type ProjectIconColor = typeof ProjectIconColor.Type;
 
 const ProjectLucideIconName = TrimmedNonEmptyString.check(
   Schema.isMaxLength(64),
@@ -85,7 +85,7 @@ const ProjectLucideIconName = TrimmedNonEmptyString.check(
 const ProjectEmoji = TrimmedNonEmptyString.check(Schema.isMaxLength(32));
 
 // Grapheme-count validation belongs to the server command boundary, not snapshot decoding.
-export const ProjectMonogramText = TrimmedNonEmptyString.check(
+const ProjectMonogramText = TrimmedNonEmptyString.check(
   Schema.isMaxLength(32),
   Schema.isPattern(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d]*$/u),
 );
@@ -178,7 +178,7 @@ export const ProjectSnapshot = Schema.Struct({
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;
 
-export const ProjectCreatePayload = Schema.Struct({
+const ProjectCreatePayload = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
@@ -186,9 +186,9 @@ export const ProjectCreatePayload = Schema.Struct({
   scripts: Schema.optional(Schema.Array(ProjectScript)),
   trackedFolders: Schema.optional(ProjectAddedFolders),
 });
-export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
+type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 
-export const ProjectUpdatePayload = Schema.Struct({
+const ProjectUpdatePayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
@@ -209,7 +209,7 @@ export const ProjectUpdatePayload = Schema.Struct({
     }),
   ),
 });
-export type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
+type ProjectUpdatePayload = typeof ProjectUpdatePayload.Type;
 
 export const ProjectMutation = Schema.Union([
   Schema.Struct({

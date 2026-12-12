@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Record from "effect/Record";
 import { useSyncExternalStore } from "react";
 
-export class LocalStorageOperationError extends Schema.TaggedError<LocalStorageOperationError>()(
+class LocalStorageOperationError extends Schema.TaggedError<LocalStorageOperationError>()(
   "LocalStorageOperationError",
   {
     operation: Schema.Literals(["read", "decode", "encode", "update", "write", "remove", "notify"]),
@@ -56,12 +56,12 @@ const encode = <T, E>(key: string, schema: Schema.Codec<T, E>, value: T) => {
   }
 };
 
-export const getLocalStorageItem = <T, E>(key: string, schema: Schema.Codec<T, E>): T | null => {
+const getLocalStorageItem = <T, E>(key: string, schema: Schema.Codec<T, E>): T | null => {
   const item = read(key);
   return item === null ? null : decode(key, schema, item);
 };
 
-export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.Codec<T, E>) => {
+const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.Codec<T, E>) => {
   const valueToSet = encode(key, schema, value);
   try {
     getStorage().setItem(key, valueToSet);
@@ -70,7 +70,7 @@ export const setLocalStorageItem = <T, E>(key: string, value: T, schema: Schema.
   }
 };
 
-export const removeLocalStorageItem = (key: string) => {
+const removeLocalStorageItem = (key: string) => {
   try {
     getStorage().removeItem(key);
   } catch (cause) {
@@ -124,7 +124,7 @@ function decodeOrInitial<T, E>(
 }
 
 /** Fires on writes from this tab and from other tabs. */
-export function subscribeLocalStorageKey(key: string, onChange: () => void): () => void {
+function subscribeLocalStorageKey(key: string, onChange: () => void): () => void {
   const handleStorageChange = (event: StorageEvent) => {
     if (event.key === key || event.key === null) {
       onChange();
@@ -144,7 +144,7 @@ export function subscribeLocalStorageKey(key: string, onChange: () => void): () 
   };
 }
 
-export function writeLocalStorageValue<T, E>(
+function writeLocalStorageValue<T, E>(
   key: string,
   value: T | ((val: T) => T),
   initialValue: T,

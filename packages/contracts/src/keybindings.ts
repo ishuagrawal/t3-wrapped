@@ -3,10 +3,10 @@ import { ForwardCompatibleArray } from "./baseSchemas.ts";
 
 const MAX_KEYBINDING_VALUE_LENGTH = 64;
 
-export const MAX_SCRIPT_ID_LENGTH = 24;
-export const MAX_KEYBINDINGS_COUNT = 256;
+const MAX_SCRIPT_ID_LENGTH = 24;
+const MAX_KEYBINDINGS_COUNT = 256;
 
-export const THREAD_JUMP_KEYBINDING_COMMANDS = [
+const THREAD_JUMP_KEYBINDING_COMMANDS = [
   "thread.jump.1",
   "thread.jump.2",
   "thread.jump.3",
@@ -18,7 +18,7 @@ export const THREAD_JUMP_KEYBINDING_COMMANDS = [
   "thread.jump.9",
 ] as const;
 
-export const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
+const MODEL_PICKER_JUMP_KEYBINDING_COMMANDS = [
   "modelPicker.jump.1",
   "modelPicker.jump.2",
   "modelPicker.jump.3",
@@ -51,7 +51,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ] as const;
 
-export const STATIC_KEYBINDING_COMMANDS = [
+const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
@@ -116,7 +116,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;
 
-export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
+const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
   Schema.Literal("script."),
   Schema.NonEmptyString.check(
     Schema.isMaxLength(MAX_SCRIPT_ID_LENGTH),
@@ -125,11 +125,11 @@ export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([
   Schema.Literal(".run"),
 ]);
 
-export const KeybindingCommand = Schema.Union([
+const KeybindingCommand = Schema.Union([
   Schema.Literals(STATIC_KEYBINDING_COMMANDS),
   SCRIPT_RUN_COMMAND_PATTERN,
 ]);
-export type KeybindingCommand = typeof KeybindingCommand.Type;
+type KeybindingCommand = typeof KeybindingCommand.Type;
 
 // Untrimmed: the `space` token resolves to the key " ".
 const KeybindingShortcutKey = Schema.String.check(
@@ -137,7 +137,7 @@ const KeybindingShortcutKey = Schema.String.check(
   Schema.isMaxLength(MAX_KEYBINDING_VALUE_LENGTH),
 );
 
-export const KeybindingShortcut = Schema.Struct({
+const KeybindingShortcut = Schema.Struct({
   key: KeybindingShortcutKey,
   metaKey: Schema.Boolean,
   ctrlKey: Schema.Boolean,
@@ -145,12 +145,12 @@ export const KeybindingShortcut = Schema.Struct({
   altKey: Schema.Boolean,
   modKey: Schema.Boolean,
 });
-export type KeybindingShortcut = typeof KeybindingShortcut.Type;
+type KeybindingShortcut = typeof KeybindingShortcut.Type;
 
 const KeybindingWhenNodeRef = Schema.suspend(
   (): Schema.Codec<KeybindingWhenNode> => KeybindingWhenNode,
 );
-export const KeybindingWhenNode = Schema.Union([
+const KeybindingWhenNode = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("identifier"),
     name: Schema.NonEmptyString,
@@ -170,18 +170,18 @@ export const KeybindingWhenNode = Schema.Union([
     right: KeybindingWhenNodeRef,
   }),
 ]);
-export type KeybindingWhenNode =
+type KeybindingWhenNode =
   | { type: "identifier"; name: string }
   | { type: "not"; node: KeybindingWhenNode }
   | { type: "and"; left: KeybindingWhenNode; right: KeybindingWhenNode }
   | { type: "or"; left: KeybindingWhenNode; right: KeybindingWhenNode };
 
-export const ResolvedKeybindingRule = Schema.Struct({
+const ResolvedKeybindingRule = Schema.Struct({
   command: KeybindingCommand,
   shortcut: KeybindingShortcut,
   whenAst: Schema.optional(KeybindingWhenNode),
 }).annotate({ parseOptions: { onExcessProperty: "ignore" } });
-export type ResolvedKeybindingRule = typeof ResolvedKeybindingRule.Type;
+type ResolvedKeybindingRule = typeof ResolvedKeybindingRule.Type;
 
 /** Drops undecodable rules without failing the connection. */
 export const ResolvedKeybindingsConfig = ForwardCompatibleArray(ResolvedKeybindingRule).check(

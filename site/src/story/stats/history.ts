@@ -16,7 +16,6 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../t3code/connection/runtime";
-import { appAtomRegistry } from "../../t3code/rpc/atomRegistry";
 import { environmentPresentations } from "../../t3code/state/presentation";
 import { serverEnvironment } from "../../t3code/state/server";
 import { environmentShell } from "../../t3code/state/shell";
@@ -189,9 +188,4 @@ const wrappedHistoryAtom = Atom.family((windowKey: string) =>
 /** Every thread each environment created in the window, from the reads the app already has. */
 export function useWrappedHistory(createdFrom: string, createdBefore: string) {
   return useAtomValue(wrappedHistoryAtom(JSON.stringify({ createdFrom, createdBefore })));
-}
-
-/** Starts loading a window's threads ahead of a view that will read them; returns the release. */
-export function prefetchWrappedHistory(createdFrom: string, createdBefore: string) {
-  return appAtomRegistry.mount(wrappedHistoryAtom(JSON.stringify({ createdFrom, createdBefore })));
 }
