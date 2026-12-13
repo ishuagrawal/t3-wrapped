@@ -1,5 +1,7 @@
 # T3 Wrapped
 
+[![Your year in T3 Code: a pixel-art rocket launching past the year 2026](site/public/wrapped-og.png)](https://t3-wrapped.vercel.app/)
+
 A look back at your year in [T3 Code](https://github.com/pingdotgg/t3code), as a standalone
 website. It connects to T3 Code running on your own computers, one or several, and reads your year
 from them; nothing is uploaded or collected. Work that appears on more than one computer, such as a
