@@ -1,7 +1,7 @@
 import { UsageDay, type UsageProviderKind, type UsageSummary } from "@t3tools/contracts";
 
 import { PROVIDER_PRESENTATION } from "../../t3code/components/usage/usageProviders";
-import { modelNamer, type ModelNamer } from "./modelNames";
+import { modelFamily, modelNamer, type ModelNamer } from "./modelNames";
 
 const DAY = 86_400_000;
 const WORDS_PER_TOKEN = 0.75;
@@ -108,6 +108,7 @@ export interface WrappedUsageInput {
     readonly model: string;
     readonly totalTokens: number;
     readonly costUsd: number;
+    readonly tokens: { readonly outputTokens: number };
   }[];
   readonly providers: readonly {
     readonly provider: UsageProviderKind;
@@ -486,8 +487,11 @@ function activityStats(inputs: readonly WrappedThreadInput[], year: number, name
   };
 }
 
-/** The share of the work each of the top three models needs for the Polyglot. */
-export const POLYGLOT_SHARE = 0.2;
+/** Effective model families (1 ÷ the sum of squared shares) a year needs for the Polyglot. */
+const POLYGLOT_MODELS = 2;
+
+/** The share of the work that counts a model family on the Polyglot's chip. */
+export const POLYGLOT_CHIP_SHARE = 0.1;
 
 /** Threads a year needs before its thread-share badges can be earned. */
 const BADGE_MIN_THREADS = 20;
@@ -495,7 +499,7 @@ const BADGE_MIN_THREADS = 20;
 /** One row per model and provider, however many IDs the model was recorded under. */
 function modelTotals(rows: WrappedUsageInput["models"], nameOf: ModelNamer) {
   const totals = new Map<string, WrappedUsageInput["models"][number]>();
-  for (const { provider, totalTokens, costUsd, model: id } of rows) {
+  for (const { provider, totalTokens, costUsd, tokens, model: id } of rows) {
     const model = nameOf(id, PROVIDER_PRESENTATION[provider].driverKind);
     const key = `${provider}\0${model}`;
     const known = totals.get(key);
@@ -504,6 +508,7 @@ function modelTotals(rows: WrappedUsageInput["models"], nameOf: ModelNamer) {
       model,
       totalTokens: totalTokens + (known?.totalTokens ?? 0),
       costUsd: costUsd + (known?.costUsd ?? 0),
+      tokens: { outputTokens: tokens.outputTokens + (known?.tokens.outputTokens ?? 0) },
     });
   }
   return [...totals.values()];
@@ -585,17 +590,36 @@ export function wrappedStats(
   const enoughThreads = activity.threads >= BADGE_MIN_THREADS;
   const share = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
   const spend = usage.costUsd + usage.cacheSavingsUsd;
-  // An even split across models: the third-busiest model's share of the work, by tokens where
-  // providers report them and by threads otherwise. 20% means the top three each did a fifth.
-  const thirdModelShare =
-    models.length > 0
-      ? share(models[2]?.totalTokens ?? 0, usage.totalTokens)
-      : share(activity.threadModels[2]?.threads ?? 0, activity.threads);
+  // Who did the writing, by model family. Output tokens follow each call's model through switches
+  // and leave out re-read context, which grows with a thread's length; threads stand in otherwise.
+  const familiesBy = models.some((row) => row.tokens.outputTokens > 0) ? "output" : "threads";
+  const familyWork = new Map<string, number>();
+  for (const [name, amount] of familiesBy === "output"
+    ? models.map((row) => [row.model, row.tokens.outputTokens] as const)
+    : activity.threadModels.map((row) => [row.model, row.threads] as const)) {
+    const family = modelFamily(name);
+    familyWork.set(family, (familyWork.get(family) ?? 0) + amount);
+  }
+  const work = [...familyWork.values()].reduce((sum, amount) => sum + amount, 0);
+  const familyShares = [...familyWork.values()]
+    .map((amount) => share(amount, work))
+    .toSorted((a, b) => b - a);
+  const effectiveModels = 1 / (familyShares.reduce((sum, part) => sum + part * part, 0) || 1);
+  // How far a year got from a badge's bar toward a full 100%, so every badge tops out at 1 and none
+  // wins just because its bar leaves more room above it.
+  const headroom = (value: number, bar: number) => (value - bar) / (1 - bar);
   const badges = (
     [
       ["orchestrator", share(activity.subagentThreads, activity.threads), 0.5, enoughThreads],
       ["nightowl", activity.nightShare, 0.6, enoughThreads],
-      ["polyglot", thirdModelShare, POLYGLOT_SHARE, modelCount >= 3],
+      [
+        "polyglot",
+        effectiveModels,
+        POLYGLOT_MODELS,
+        enoughThreads || spend >= 10,
+        // Headroom in 1 − Σ share², the 0-to-1 measure the effective count is 1 ÷ (1 − it) of.
+        1 - POLYGLOT_MODELS / effectiveModels,
+      ],
       [
         "remote",
         share(activity.phoneLocalThreads, activity.localThreads),
@@ -603,14 +627,15 @@ export function wrappedStats(
         activity.localThreads >= BADGE_MIN_THREADS,
       ],
       ["shipper", share(activity.shippedThreads, activity.threads), 0.5, enoughThreads],
-      ["minmaxer", share(usage.cacheSavingsUsd, spend), 0.9, spend >= 10],
+      // Harnesses cache on their own: a typical Claude year already saves about 91%.
+      ["minmaxer", share(usage.cacheSavingsUsd, spend), 0.95, spend >= 10],
     ] as const
   )
-    .map(([kind, value, bar, eligible]) => ({
+    .map(([kind, value, bar, eligible, margin = headroom(value, bar)]) => ({
       kind,
       share: value,
       earned: eligible && value >= bar,
-      margin: value / bar,
+      margin,
     }))
     .toSorted((a, b) => Number(b.earned) - Number(a.earned) || b.margin - a.margin);
   const badge = badges[0]?.earned ? badges[0].kind : null;
@@ -646,8 +671,10 @@ export function wrappedStats(
     models,
     modelCount,
     topModelShare,
+    /** Each model family's share of the work, largest first, as the Polyglot measures it. */
+    modelFamilies: { by: familiesBy, shares: familyShares },
     badges,
-    /** The earned badge cleared by the widest margin, or null when none was earned. */
+    /** The earned badge that got furthest from its bar toward 100%, or null when none was earned. */
     badge,
     totalTokens: usage.totalTokens,
     outputTokens: usage.outputTokens,
@@ -873,7 +900,13 @@ export function demoActivity(
   const totalTokens = daily.reduce((total, day) => total + day.totalTokens, 0);
   const models = DEMO_MODELS.map(([provider, model, share, usdPerMillion]) => {
     const tokens = Math.round((providerTotals.get(provider) ?? 0) * share);
-    return { provider, model, totalTokens: tokens, costUsd: (tokens / 1e6) * usdPerMillion };
+    return {
+      provider,
+      model,
+      totalTokens: tokens,
+      costUsd: (tokens / 1e6) * usdPerMillion,
+      tokens: { outputTokens: Math.round(tokens * 0.12) },
+    };
   });
   const sonnet = models[0]!;
   models[0] = {

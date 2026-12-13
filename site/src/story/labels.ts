@@ -170,7 +170,9 @@ export function useWrappedLabels(stats: WrappedStats, year: number) {
       name: gt`Polyglot`,
       tagline: gt`You spread your work across several models instead of sticking to one.`,
       proof:
-        stats.models.length > 0 ? gt`models with 20%+ of tokens` : gt`models with 20%+ of threads`,
+        stats.modelFamilies.by === "output"
+          ? gt`models with 10%+ of output`
+          : gt`models with 10%+ of threads`,
     },
     remote: {
       title: gt`The Remote Operator`,

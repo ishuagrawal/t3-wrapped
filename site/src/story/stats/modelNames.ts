@@ -43,6 +43,13 @@ export function modelLists(providers: readonly ServerProvider[]): readonly Model
 /** The name to show for a model, given the ID it was recorded under and the provider it ran on. */
 export type ModelNamer = (model: string, provider?: string) => string;
 
+/** A shown name without its version, so a year of upgrades (Opus 5 to Opus 5.5) is one model. */
+export const modelFamily = (name: string) =>
+  name
+    .split(/[\s-]+/)
+    .filter((word) => !/^v?\d+(\.\d+)*$/i.test(word))
+    .join(" ") || name;
+
 const lastPart = (id: string) => (/\s/.test(id) ? id : id.slice(id.lastIndexOf("/") + 1));
 
 /** "Fusion (Claude Opus 5.5 Medium + SWE-2 High)" is Fusion: what's in parentheses is its setup. */
