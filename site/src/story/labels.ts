@@ -162,7 +162,7 @@ export function useWrappedLabels(stats: WrappedStats, year: number) {
     nightowl: {
       title: gt`The Night Owl`,
       name: gt`Night Owl`,
-      tagline: gt`Most of your threads started between 10 PM and 5 AM.`,
+      tagline: gt`A big share of your threads started between 10 PM and 5 AM.`,
       proof: gt`of threads after dark`,
     },
     polyglot: {

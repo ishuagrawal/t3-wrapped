@@ -586,7 +586,7 @@ export function wrappedStats(
   const modelCount = Math.max(models.length, activity.threadModels.length);
   const peakDayMultiple = peakDay && typicalDay > 0 ? peakDay.tokens / typicalDay : 0;
   // Each badge is a share of the reader's own year, so it holds without knowing how anyone else
-  // codes. The bars are set high so a badge still says something, and thin years can't earn them.
+  // codes. Bars sit a little above a typical year, so most readers earn one; thin years can't.
   const enoughThreads = activity.threads >= BADGE_MIN_THREADS;
   const share = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
   const spend = usage.costUsd + usage.cacheSavingsUsd;
@@ -610,8 +610,8 @@ export function wrappedStats(
   const headroom = (value: number, bar: number) => (value - bar) / (1 - bar);
   const badges = (
     [
-      ["orchestrator", share(activity.subagentThreads, activity.threads), 0.5, enoughThreads],
-      ["nightowl", activity.nightShare, 0.6, enoughThreads],
+      ["orchestrator", share(activity.subagentThreads, activity.threads), 0.3, enoughThreads],
+      ["nightowl", activity.nightShare, 0.25, enoughThreads],
       [
         "polyglot",
         effectiveModels,
@@ -623,10 +623,10 @@ export function wrappedStats(
       [
         "remote",
         share(activity.phoneLocalThreads, activity.localThreads),
-        0.4,
+        0.15,
         activity.localThreads >= BADGE_MIN_THREADS,
       ],
-      ["shipper", share(activity.shippedThreads, activity.threads), 0.5, enoughThreads],
+      ["shipper", share(activity.shippedThreads, activity.threads), 0.25, enoughThreads],
       // Harnesses cache on their own: a typical Claude year already saves about 91%.
       ["minmaxer", share(usage.cacheSavingsUsd, spend), 0.95, spend >= 10],
     ] as const

@@ -69,7 +69,7 @@ describe("wrappedStats", () => {
   });
 
   it("leads with the badge that got furthest from its bar toward 100%", () => {
-    // 70% merged is 40% of the way from Shipper's 50% bar; 98% saved is 60% past Min-Maxer's 95%.
+    // 70% merged is 60% of the way from Shipper's 25% bar; 99% saved is 80% past Min-Maxer's 95%.
     const shipped = Array.from({ length: 20 }, (_, index) => ({
       ...thread!,
       id: `${index}`,
@@ -91,7 +91,7 @@ describe("wrappedStats", () => {
           : [],
     }));
     const stats = wrappedStats(
-      { ...usage, costUsd: 2, cacheSavingsUsd: 98 },
+      { ...usage, costUsd: 1, cacheSavingsUsd: 99 },
       shipped,
       2026,
       nameOf,
