@@ -605,11 +605,21 @@ export function wrappedStats(
     .map((amount) => share(amount, work))
     .toSorted((a, b) => b - a);
   const effectiveModels = 1 / (familyShares.reduce((sum, part) => sum + part * part, 0) || 1);
+  // How far a year got from a badge's bar toward a full 100%, so every badge tops out at 1 and none
+  // wins just because its bar leaves more room above it.
+  const headroom = (value: number, bar: number) => (value - bar) / (1 - bar);
   const badges = (
     [
       ["orchestrator", share(activity.subagentThreads, activity.threads), 0.5, enoughThreads],
       ["nightowl", activity.nightShare, 0.6, enoughThreads],
-      ["polyglot", effectiveModels, POLYGLOT_MODELS, enoughThreads || spend >= 10],
+      [
+        "polyglot",
+        effectiveModels,
+        POLYGLOT_MODELS,
+        enoughThreads || spend >= 10,
+        // Headroom in 1 − Σ share², the 0-to-1 measure the effective count is 1 ÷ (1 − it) of.
+        1 - POLYGLOT_MODELS / effectiveModels,
+      ],
       [
         "remote",
         share(activity.phoneLocalThreads, activity.localThreads),
@@ -621,11 +631,11 @@ export function wrappedStats(
       ["minmaxer", share(usage.cacheSavingsUsd, spend), 0.95, spend >= 10],
     ] as const
   )
-    .map(([kind, value, bar, eligible]) => ({
+    .map(([kind, value, bar, eligible, margin = headroom(value, bar)]) => ({
       kind,
       share: value,
       earned: eligible && value >= bar,
-      margin: value / bar,
+      margin,
     }))
     .toSorted((a, b) => Number(b.earned) - Number(a.earned) || b.margin - a.margin);
   const badge = badges[0]?.earned ? badges[0].kind : null;
@@ -664,7 +674,7 @@ export function wrappedStats(
     /** Each model family's share of the work, largest first, as the Polyglot measures it. */
     modelFamilies: { by: familiesBy, shares: familyShares },
     badges,
-    /** The earned badge cleared by the widest margin, or null when none was earned. */
+    /** The earned badge that got furthest from its bar toward 100%, or null when none was earned. */
     badge,
     totalTokens: usage.totalTokens,
     outputTokens: usage.outputTokens,

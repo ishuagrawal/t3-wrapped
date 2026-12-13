@@ -68,6 +68,40 @@ describe("wrappedStats", () => {
     expect(split.earned).toBe(true);
   });
 
+  it("leads with the badge that got furthest from its bar toward 100%", () => {
+    // 70% merged is 40% of the way from Shipper's 50% bar; 98% saved is 60% past Min-Maxer's 95%.
+    const shipped = Array.from({ length: 20 }, (_, index) => ({
+      ...thread!,
+      id: `${index}`,
+      rootId: `${index}`,
+      createdAt: "2026-06-10T12:00:00",
+      fromPhone: false,
+      pullRequests:
+        index < 14
+          ? [
+              {
+                key: `${index}`,
+                state: "merged" as const,
+                title: null,
+                additions: null,
+                deletions: null,
+                mergedAt: null,
+              },
+            ]
+          : [],
+    }));
+    const stats = wrappedStats(
+      { ...usage, costUsd: 2, cacheSavingsUsd: 98 },
+      shipped,
+      2026,
+      nameOf,
+    );
+    expect(stats.badges.filter(({ earned }) => earned).map(({ kind }) => kind)).toContain(
+      "shipper",
+    );
+    expect(stats.badge).toBe("minmaxer");
+  });
+
   it("doesn't call one setup of a model handing work to another a hand-off", () => {
     const lead = { ...thread!, id: "lead", rootId: "lead", agent: "devin", model: "fusion-a" };
     const child = { ...lead, parentId: "lead", kind: "subagent" as const };
