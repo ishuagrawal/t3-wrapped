@@ -3,7 +3,7 @@ import { T, useGT, Var } from "@t3-wrapped/text";
 import { T3Wordmark } from "../../t3code/components/T3Wordmark";
 import { PersonaArt, personaGlow } from "../art/PersonaArt";
 import type { SceneProps } from "../labels";
-import { POLYGLOT_SHARE } from "../stats/stats";
+import { POLYGLOT_CHIP_SHARE } from "../stats/stats";
 import { Chip, Dither, Line, SceneFrame, SceneHeader, Stat } from "../parts";
 import {
   AURA,
@@ -30,13 +30,11 @@ export function ArchetypeScene({
   const inks = { night: palette.bg, nebula: palette.bg2, accent: palette.accent, fg: palette.fg };
   const lead = stats.badges.find((entry) => entry.kind === stats.badge)!;
   // The Polyglot's proof is how many models each carried a real share of the work.
-  const shares =
-    stats.models.length > 0
-      ? stats.models.map((row) => row.totalTokens / (stats.totalTokens || 1))
-      : stats.threadModels.map((row) => row.threads / (stats.threads || 1));
   const proof =
     stats.badge === "polyglot"
-      ? labels.number.format(shares.filter((share) => share >= POLYGLOT_SHARE).length)
+      ? labels.number.format(
+          stats.modelFamilies.shares.filter((share) => share >= POLYGLOT_CHIP_SHARE).length,
+        )
       : percent.format(lead.share);
   return (
     <SceneFrame>

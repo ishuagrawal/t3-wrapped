@@ -418,6 +418,7 @@ export function scenarioStory(scenario: Scenario): Story {
           model,
           totalTokens: demo.usage.totalTokens * share,
           costUsd: demo.usage.costUsd * share,
+          tokens: { outputTokens: demo.usage.outputTokens * share },
         };
       }),
     },

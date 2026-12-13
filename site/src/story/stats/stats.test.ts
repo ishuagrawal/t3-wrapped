@@ -1,3 +1,4 @@
+import type { UsageProviderKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { modelNamer } from "./modelNames";
@@ -18,14 +19,22 @@ describe("wrappedStats", () => {
     },
   ]);
 
+  const row = (model: string, totalTokens: number, outputTokens: number) => ({
+    provider: "claude" as UsageProviderKind,
+    model,
+    totalTokens,
+    costUsd: 100,
+    tokens: { outputTokens },
+  });
+
   it("counts a model once, whichever IDs its threads and usage were recorded under", () => {
     const stats = wrappedStats(
       {
         ...usage,
         models: [
-          { provider: "claude", model: "claude-opus-5-5", totalTokens: 10, costUsd: 1 },
-          { provider: "claude", model: "anthropic/claude-opus-5.5", totalTokens: 5, costUsd: 2 },
-          { provider: "opencode", model: "claude-opus-5-5", totalTokens: 1, costUsd: 4 },
+          { ...row("claude-opus-5-5", 10, 1), costUsd: 1 },
+          { ...row("anthropic/claude-opus-5.5", 5, 2), costUsd: 2 },
+          { ...row("claude-opus-5-5", 1, 4), provider: "opencode", costUsd: 4 },
         ],
       },
       [
@@ -36,10 +45,27 @@ describe("wrappedStats", () => {
       nameOf,
     );
     expect(stats.models).toEqual([
-      { provider: "claude", model: "Opus 5.5", totalTokens: 15, costUsd: 3 },
-      { provider: "opencode", model: "Opus 5.5", totalTokens: 1, costUsd: 4 },
+      { ...row("Opus 5.5", 15, 3), costUsd: 3 },
+      { ...row("Opus 5.5", 1, 4), provider: "opencode", costUsd: 4 },
     ]);
     expect(stats.threadModels).toEqual([{ model: "Fusion", threads: 2 }]);
+  });
+
+  it("measures the Polyglot by each model family's share of the output", () => {
+    const polyglot = (models: ReturnType<typeof row>[]) =>
+      wrappedStats({ ...usage, models }, threads, 2026, nameOf).badges.find(
+        ({ kind }) => kind === "polyglot",
+      )!;
+
+    // Upgrading from Opus 5 to Opus 5.5 is still one model.
+    expect(polyglot([row("claude-opus-5", 10, 50), row("claude-opus-5-5", 10, 50)]).share).toBe(1);
+    // An even split of the writing counts, however much context each model re-read.
+    const split = polyglot([
+      row("claude-opus-5-5", 1_000_000, 50),
+      row("claude-haiku-5-5", 10, 50),
+    ]);
+    expect(split.share).toBe(2);
+    expect(split.earned).toBe(true);
   });
 
   it("doesn't call one setup of a model handing work to another a hand-off", () => {
